@@ -1,0 +1,6 @@
+- insert:
+    - id: aeb
+      name: ./src/index.js
+      config:
+        learning: retry
+        trace: false

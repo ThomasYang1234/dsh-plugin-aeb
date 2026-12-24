@@ -1,0 +1,58 @@
+{
+  "name": "dsh-plugin-aeb",
+  "version": "0.4.0",
+  "description": "AEB Memory Studio: user-governed daily memory and Adaptive Experience Binding for DeepSeek Harness Desktop",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./client": "./src/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": "^0.3.0-rc.5"
+  },
+  "keywords": ["dsh-plugin", "deepseek-harness", "aeb", "adaptive-experience-binding", "memory"],
+  "files": [
+    "src",
+    "bridge/*.py",
+    "vendor/AEB",
+    "scripts",
+    "tests",
+    "requirements*.txt",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "GUIDE.md",
+    "LICENSE",
+    "NOTICE.md",
+    "Demo.cmd"
+  ],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "scripts": {
+    "demo": "node scripts/cli.js demo",
+    "test": "node scripts/cli.js test",
+    "test:memory": "node --test tests/memory.test.js",
+    "test:studio": "node --test tests/studio.test.js",
+    "test:controls": "node --test tests/controls.test.js",
+    "test:harness": "node tests/harness.integration.mjs"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh": "0.3.0-rc.5"
+  }
+}
