@@ -4,7 +4,7 @@ The DeepSeek Harness adapter is an independent plugin. The upstream implementati
 
 - AEB is copyright 2026 ThomasYang1234 and is distributed under the [MIT license](vendor/AEB/LICENSE).
 - The upstream [trajectory helpers](vendor/AEB/aeb/campaign/trajectory_helpers.py) include code adapted from ReasoningBank, copyright 2026 Google LLC, under [Apache License 2.0](vendor/AEB/LICENSES/Apache-2.0.txt).
-- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) is installed separately. The adapter and AEB Studio app were verified against the running `@deepseek-ai/dsh@0.3.0-rc.5` Desktop profile. No DSH distribution, private store, model weights, credentials or benchmark data are included. The AEB Studio icon is original artwork drawn for this plugin.
+- [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) is installed separately. The adapter and AEB Studio app were verified against the running `@deepseek-ai/dsh@0.4.0-rc.1` Desktop profile. No DSH distribution, private store, model weights, credentials or benchmark data are included. The AEB Studio icon is original artwork drawn for this plugin.
 
 ## Citation
 
