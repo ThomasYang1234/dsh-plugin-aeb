@@ -1,0 +1,12 @@
+node_modules/
+*.tgz
+*.zip
+*.pyc
+__pycache__/
+.venv/
+.env*
+.aeb-scratch/
+*.local.yml
+*.private/
+*.aeb.lock
+memory/
