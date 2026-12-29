@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-A local-first **DeepSeek Harness Desktop** plugin for user-governed daily memory and experience binding. It brings the **Adaptive Experience Binding (AEB)** idea from [ICLR 2027](https://arxiv.org/abs/2612.33228)（[原文代码仓库](https://github.com/ThomasYang1234/AEB)） into a native DSH app.
+一个增强用户日常使用体验的agent经验管理的**DeepSeek Harness Desktop**的插件。这一插件是基于我们的研究工作**Adaptive Experience Binding (AEB)** [ICLR 2027](https://arxiv.org/abs/2612.33228)（[原文代码仓库](https://github.com/ThomasYang1234/AEB)开发设计的，但做了很多更实际的调整和优化
 
 当前版本 **0.5.0**，已在 DSH Desktop `0.4.0-rc.1` 验证。DSH 仍处于快速迭代期，0.x 版本的插件接口可能变化。
 
