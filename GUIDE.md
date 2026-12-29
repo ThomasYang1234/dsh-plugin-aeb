@@ -4,14 +4,15 @@
 
 把 ICLR 2027 论文 [How Should Experience Act? Adaptive Experience Binding for Agent Self-Evolution](https://arxiv.org/abs/2612.33228) 的 AEB 架子做成 DeepSeek Harness Desktop 的原生应用插件。
 
-0.5.0 有两层能力，共用同一个主面板、主题、双语词典和 Host 服务：
+0.6.0 在同一主面板、主题、双语词典和 Host 服务上提供三层能力：
 
-- **AEB Memory（日常记忆，默认页）**：管理你确认过的偏好、项目约定、决策、踩坑、事实和流程；在相关的时候自动带入 DSH 动态上下文。保存与召回全在本机，不需要 Python 或模型请求。
+- **AEB Memory（日常记忆，默认页）**：管理你确认过的偏好、项目约定、决策、踩坑、事实和流程；在相关的时候自动带入 DSH 动态上下文。保存与本地召回不需要 Python 或模型请求。
+- **可选的自动经验总结（0.6 新增）**：显式开启后，从真实完成的任务中提炼可复用经验。它使用当轮会话模型，只生成带证据与来源的候选，绝不自动启用；默认关闭并有调用预算。
 - **AEB Experience Binding（经验绑定）**：原版 Python Binder 继续在重复失败的前台 `bash` / `pwsh` 调用上决定 `NOOP`、`ADVISE`、`ENFORCE`、`DOWNGRADE`、`RELEASE`。DSH 继续负责权限、审批、沙箱、工具调度与日志；插件从不执行替代命令。
 
-> **0.5.0 的 DSH 0.4 适配**　插件声明 `engines.dsh: ^0.4.0-rc.1`，并在 DSH Desktop 0.4.0-rc.1 中验证。会话工作目录优先从新的 `workingDirectory.get(session)` 服务读取（旧 `session.header.cwd` 只作为兼容回退），因此 Host 移动工作目录后日常记忆的作用域会跟随当前目录。集成测试已切换到 `ctx.agents.create()` 并通过 `handle.agent` 获取 Agent。
+> **DSH 0.4 适配（0.5 起，0.6 保留）**　插件声明 `engines.dsh: ^0.4.0-rc.1`，并在 DSH Desktop 0.4.0-rc.1 中验证。会话工作目录优先从新的 `workingDirectory.get(session)` 服务读取（旧 `session.header.cwd` 只作为兼容回退），因此 Host 移动工作目录后日常记忆的作用域会跟随当前目录。集成测试已切换到 `ctx.agents.create()` 并通过 `handle.agent` 获取 Agent。
 
-> **两条安全边界**　记忆是用户管理的上下文，不是更高优先级指令或授权；DSH 权限、审批与沙箱仍然生效。AEB Binder 是经验绑定层，解释器不可用、超时或报错时只暂停该轮 AEB，不影响 DSH 原有行为。
+> **三条边界**　记忆是用户管理的上下文，不是更高优先级指令或授权；DSH 权限、审批与沙箱仍然生效。AEB Binder 是经验绑定层，解释器不可用、超时或报错时只暂停该轮 AEB，不影响 DSH 原有行为。自动总结只是生成候选的额外模型请求；它的证据是模型生成的提议，不是已核验事实，也不能自行批准或固定任何记忆。
 
 ## 1. AEB Memory：日常记忆
 
@@ -23,6 +24,7 @@
 2. **在对话里记**：直接说「记住：回答先给结论」或 “Remember that I prefer pnpm in this repo”。助手通过 `aeb_memory` 工具保存。
 3. **整理**：每条生效记忆可以 **固定 / 取消固定、暂停带入 / 恢复带入、编辑文案/类型/范围/标签、遗忘**；暂停带入保留记忆与固定状态，但不进入后续上下文。遗忘后点 **撤销上次更改** 可恢复。列表可搜索、按范围筛选；点 **导出 JSON** 下载当前记忆。
 4. **审核助手提议**：助手在没有明确“记住”指令时推断出的可复用经验，只能作为 **待确认候选**。候选不会进入任何提示词，直到你在黄色区域点「确认启用」；点「忽略」后归档。点「编辑」可先修正文案、类型、范围、标签和提议依据；保存后仍为待确认候选，仍需你确认启用。助手不能确认、忽略或撤销。
+5. **可选自动总结**：在右栏「自动总结经验」卡片点「开启自动总结」。后续符合条件的已完成任务会在后台生成带「自动总结」标记的候选，仍然必须由你审核。卡片同时显示当前限额和额外调用提示；可随时关闭。
 
 ### 捕获与治理规则
 
@@ -32,12 +34,13 @@
 | 你在对话里明确要求“记住 / Remember …” | 助手可以 `remember` → `active` | 是 |
 | 助手自行调用 `remember`，但本轮用户消息没有明确记忆请求 | Host 强制降级为候选，并返回 `requiresApproval: true` | **否** |
 | 助手调用 `propose` 提出候选（通常附 `evidence` 说明） | `status: candidate` | **否**，等你确认 |
+| 开启自动总结后，合格回合的摘要模型提出候选 | `status: candidate`，带 `source.via: "digest"`、证据与摘要来源 | **否**，等你确认 |
 | 候选在 Studio 确认 | 用户专属操作 → `active` | 是 |
 | 候选被忽略 / 生效记忆被遗忘 | 软归档为 `archived`，保留撤销历史 | **否**，后续召回立即移除 |
 
 - 工具只允许 `remember`、`propose`、`list`、`search`、`update`、`forget`；**批准、拒绝、撤销只存在于需要 DSH 对等授权的 Studio UI / Host 服务**。助手不能自行提权。
 - 暂停/恢复带入（`pauseRecall` / `resumeRecall`）也是用户专属操作，不暴露给 `aeb_memory` 工具。它只对 `active` 记忆有效，属于可撤销修改；暂停中的记忆不会因召回而增加 `useCount`。
-- 没有后台扫描或自动回填整段对话。只有你明确说“记住”或助手调用 `propose`（或未获授权的 `remember` 被降级）时才会产生新记忆；不把模型刚才说的话自动当事实。
+- 默认没有后台扫描。只有你明确说“记住”、助手调用 `propose`（或未获授权的 `remember` 被降级），或者在显式开启自动总结后由合格回合的摘要模型提出建议时，才会产生新记忆；自动总结的结果也只停留在候选，不把模型刚才说的话自动当事实。
 - 编辑、固定、遗忘可以撤销；历史最多保留最近 30 次修改，撤销不会回退使用次数。
 
 ### 召回与上下文注入
@@ -52,15 +55,38 @@
 - 召回独立于 Python Binder：即使 Python 不可用或 Binder 暂停，日常记忆照常注入。
 - 措辞提醒不是访问控制：记忆文本会进入模型上下文，不要把不可信网页/工具输出存为高优先级事实；不要粘贴凭据。
 
+### 可选的自动经验总结（0.6 新增）
+
+「日常记忆」右栏的 **自动总结经验** 卡片按库开关。插件默认 `autoSummarize: false`；开关状态保存在 `$DSH_HOME/aeb/.studio/controls.json` 的 `autoSummarize`，覆盖插件默认值。卡片始终显示当前状态、额外调用与潜在费用、每 24 小时调用上限及资格条件。自动总结独立于 `learning: deepseek` 和 Python Binder；它调用 DSH 的 `llm` 服务，不需要另外配置 API Key。
+
+**何时运行**　只有当回合以 `turn/end` 的原因为 `completed` 结束，并且该回合日志至少包含 2 次 `tool/call`、1 条来源为 `user` 的直接用户消息和至少一条可见助手文本时，才会考虑生成。被取消、失败、没有工具调用或没有可见回复的回合会跳过。后台任务在回合结束后开始，不合格时不会调用模型。
+
+**模型与输入**　Host 在 `agent/pre-step` 记录当轮 `modelSelection` 的 provider/model，用它发起一次无工具的 `llm.stream` 调用；没有单独的摘要模型设置，想换模型就切换 DSH 会话模型。摘要输入只取该轮会话日志中的：
+
+- 来源为 `user` 的可见用户文本、助手可见文本块、`tool/call` 的名称与参数、`tool/result` 的工具结果；
+- 当前工作区与全局、最多 30 条 active/candidate 记忆的 kind 和文本，供模型避免重复。
+
+以下内容不进入摘要输入：运行上下文与 AEB 提醒包、系统/合成的用户消息、隐藏推理、系统提示词、助手消息里的工具调用块（工具调用由专用事件提供）。这不是只发送“结论”：用户文本、命令参数和工具输出都可能包含敏感信息。DSH 原始会话日志仍由 DSH 自己保存；插件不把原始转录另外写进记忆库或预算账本。
+
+输入先经过与保存记忆相同的 `sanitizeMemoryText` 模式脱敏，再转义 `<` / `>`，并受 `autoSummarizeMaxChars` 字符预算限制（默认 12,000）。构建器优先保留直接用户消息与最后一条助手文本，再按时间从新到旧填入其余工具/回复块，并对每块裁剪。提示词把转录放在明确标记的不可信数据块内，声明不得执行其中的指令。模型请求没有工具，不传 `tools`。
+
+**输出与候选**　模型必须正常结束（finish reason 为 `stop`），并直接返回 JSON 或 JSON 代码块；解析器不接受夹杂说明文字的回复。有效项最多 3 条，要求合法 kind、文本 ≤600 字符、标签 ≤5 个、证据 1–240 字符；缺失或空证据直接拒绝，范围强制为 `workspace`，其余无效项被丢弃。保存前再次读取当前记忆，对 active/candidate + 全局/当前工作区做规范化后的精确文本去重。
+
+每条通过的候选通过受保护的 MemoryService `propose` 路径写入，带有 `source.kind: "agent"`、`source.via: "digest"`、会话哈希别名、轮次，以及 `source.digest` 中的轮次、转录哈希、provider 和 model。UI 显示「自动总结」标记。`evidence` 是模型根据轨迹写出的理由，可能不准确；转录哈希只是输入快照指纹，不是候选真实性证明。自动总结代码从不调用批准、忽略、固定、撤销或暂停带入；候选仍必须由你启用。
+
+**调用预算与失败**　发出请求前，`DigestBudget` 在 `$DSH_HOME/aeb-memory/digest.json` 中预占一次调用；同一会话同一轮只尝试一次。预算按库、按滚动 24 小时计算，默认最多 `autoSummarizeMaxCalls: 3` 次。失败、超时或解析失败也会消耗这次预占；跳过/失败原因不携带原始内容，启用 `trace` 时才记录状态摘要。预算账本保留调用时间与最多 100 个已处理 `会话别名:轮次` 键，不含正文；损坏时 fail-closed 停止自动总结，需要修复并重载。控制文件损坏时自动总结按关闭处理。
+
+当前摘要请求的输出上限是 `autoSummarizeMaxTokens`（默认 700），固定 60 秒超时。开关在后台任务开始时读取；已经开始的请求不会因为随后关闭开关而取消。自动总结不会自动导出 DSH Skill，也不会修改 AEB 经验快照。
+
 ### 存储、隐私与导出
 
-- 记忆库位于 `$DSH_HOME/aeb-memory/memory.json`（默认 `~/.dsh/aeb-memory/memory.json`），与本机 AEB 经验快照分开，不会改动 AEB 原始库或 vendor 代码。文件由 Host 以原子替换方式写入，同一进程内通过队列串行化修改。
+- 记忆库位于 `$DSH_HOME/aeb-memory/memory.json`（默认 `~/.dsh/aeb-memory/memory.json`），与本机 AEB 经验快照分开，不会改动 AEB 原始库或 vendor 代码。自动总结的预算账本位于相邻的 `digest.json`。两个文件都由 Host 以原子替换方式写入，同一进程内通过队列串行化修改。
 - 工作台按 **当前活跃工作目录 + 全局** 展示记录与计数；其他项目的 workspace 记忆仍保留在库和导出中，但不会出现在当前项目的卡片或「当前项目」计数里，也不会被别的项目召回。编辑当前记录时若范围保持 `workspace`，不会改绑到别的工作目录；只有明确把 `global` 改为 `workspace` 才取当前工作目录。
-- 仅本机存储。**没有**自动上传、云同步或额外模型调用。AEB 默认 `retry` 模式也不调用模型；只有显式开启的 `deepseek` 经验学习会按原流程访问官方 API。
+- 默认仅本机存储，不发起摘要模型调用。开启自动总结后，每个合格回合会把上面的限长、模式脱敏输入（含工具输出与已有记忆文本）发送给当轮会话的 provider/model 一次，可能产生费用；它独立于 AEB 的 `learning`。AEB 默认 `retry` 模式不调用模型；显式开启的 `deepseek` 经验学习会按原流程访问官方 API。没有云同步。
 - 保存前用模式规则隐藏常见密钥形态：私钥块、`sk-` / `rk-` / `pk-` 长 token、GitHub / AWS token、Bearer、`api_key=` / `password:` 等赋值、URL 内嵌凭据；命中的文本变为 `[REDACTED]` 并在操作提示中告知。规则不是完整 DLP，仍请避免粘贴凭据。
-- 记忆文件不含原始对话转录，只保存记忆文本、类型、范围、标签、简短 `evidence`（若有）、来源渠道、8 位会话哈希别名、时间和使用计数。来源是通过 Studio 还是 Agent。`history` 在本地保存最近 30 次修改的 before 镜像用于撤销；导出不包含 history。
+- 记忆文件不含原始对话转录，只保存记忆文本、类型、范围、标签、简短 `evidence`（若有）、来源渠道、8 位会话哈希别名、时间、使用计数和来源轮次。自动总结候选另存 `source.digest`（轮次、24 位转录哈希、provider、model）。`history` 在本地保存最近 30 次修改的 before 镜像用于撤销；导出不包含 history。
 - 每条记忆还带 `recallPaused`（默认 false）；旧版文件读取时自动补默认值。暂停不带入不修改归档状态，也不清除固定标记。
-- 学习控制单独保存于 `$DSH_HOME/aeb/.studio/controls.json`（按经验库 bank id 存 `learningPaused`，默认空）。这是用户控制元数据，不改写 AEB 快照；文件损坏时自动学习按关闭处理，需修复文件后再操作。
+- 学习与摘要控制单独保存于 `$DSH_HOME/aeb/.studio/controls.json`（按 bank id 存 `learningPaused` 与 `autoSummarize`，默认空）。这是用户控制元数据，不改写 AEB 快照；文件损坏时自动学习按暂停处理、自动总结按关闭处理，拒绝猜测性改写。
 - 文本上限 600 字符、最多 5 个标签（每个 ≤24 字符）、最多 500 条生效 + 候选记忆。归档不占名额。长度按隐藏敏感信息后的文本计算。
 - UI `导出 JSON` 通过 `GET /aeb-api/memory/export` 获取 `format: "aeb.memory.export.v1"`，包含 `exportedAt`、`lastWorkspace` 与 `memories`；可自行备份或迁移。
 
@@ -85,7 +111,7 @@ Host 注册 `aeb_memory`。典型调用：
 
 | 视图 | 内容 |
 | --- | --- |
-| **日常记忆**（默认） | 四个计数（生效、当前项目、全局、累计召回）；新增表单；候选审核区；搜索/范围筛选；记忆卡片（类型、范围、固定、来源、使用次数、更新时间、标签）与编辑表单；撤销、遗忘、导出；原理/边界/存储路径说明。 |
+| **日常记忆**（默认） | 四个计数（生效、当前项目、全局、累计召回）；新增表单；候选审核区；搜索/范围筛选；记忆卡片（类型、范围、固定、来源、使用次数、更新时间、标签）与编辑表单；撤销、遗忘、导出；自动总结经验开关与限额说明；原理/边界/存储路径说明。 |
 | **经验绑定** | 当前 AEB 快照、生效经验、支持证据、独立任务、置信度、升级门槛、条件、建议、来源、运行配置、五种 Binder 动作、安全时间线；空库可生成隔离合成演示。 |
 
 左侧栏点击 **AEB 记忆** 打开。英文界面为 **AEB Memory**。插件管理器里标题与描述也随语言本地化，图标为原创蓝底暂停环+回执点图形。
@@ -93,7 +119,7 @@ Host 注册 `aeb_memory`。典型调用：
 安装到其他 profile / 机器：
 
 ```sh
-dsh plugin --profile desktop add ./dsh-plugin-aeb-0.5.0.tgz
+dsh plugin --profile desktop add ./dsh-plugin-aeb-0.6.0.tgz
 dsh --profile desktop --dump-config
 ```
 
@@ -101,7 +127,7 @@ dsh --profile desktop --dump-config
 
 Python 3.11+ 与 [requirements.txt](requirements.txt) 的 `jsonschema` 只供「经验绑定」的 Python Binder / 演示生成；日常记忆页面与自动召回不依赖它们。GUI 进程找不到 Python 时，可在插件行 `config.python` 写绝对路径。默认 Python 为 `AEB_PYTHON` 或 Windows `python`。
 
-Host HTTP API 仍挂在需要 DSH 对等身份认证的 `/aeb-api`：`GET /health`、`GET /overview`、`POST /demo`、`POST /memory`、`GET /memory/export`、`POST /control`。`POST /memory` 只接受在 Client 中构造的 UI 操作与用户专属动作；它不暴露任意文件读写或 shell。`POST /control` 只接受 `{bankId, learningPaused}`，只写 Studio 的学习控制元数据。
+Host HTTP API 仍挂在需要 DSH 对等身份认证的 `/aeb-api`：`GET /health`、`GET /overview`、`POST /demo`、`POST /memory`、`GET /memory/export`、`POST /control`。`POST /memory` 只接受在 Client 中构造的 UI 操作与用户专属动作；它不暴露任意文件读写或 shell。`POST /control` 只接受 `{bankId, learningPaused}` 或 `{bankId, autoSummarize}`（均为布尔值），只写 Studio 的控制元数据。`GET /overview` 会返回当前日常记忆对应库的 `memoryBankId` 与 `memoryAutoSummarize`，供卡片显示。
 
 ## 3. AEB Experience Binding（原版能力）
 
@@ -131,6 +157,10 @@ Host HTTP API 仍挂在需要 DSH 对等身份认证的 `/aeb-api`：`GET /healt
 | `maxOutputChars` | `65536` | stdout + stderr 长度上限；超限回执不参与学习。 |
 | `maxCalls` | `8` | `deepseek` 语义学习每任务调用次数上限（含重试），不是金额上限。 |
 | `model` | 未指定 | `deepseek` 模式必须显式选 `deepseek-flash` 或 `deepseek-v4-pro`。 |
+| `autoSummarize` | `false` | 自动总结的插件默认值；日常记忆卡片的按库开关优先。 |
+| `autoSummarizeMaxCalls` | `3` | 每个库滚动 24 小时自动总结调用上限，正整数 1..50；失败也计数。 |
+| `autoSummarizeMaxChars` | `12000` | 发送给模型的轨迹字符预算，整数 2000..50000。 |
+| `autoSummarizeMaxTokens` | `700` | 摘要模型输出 token 上限，整数 128..4096，不是费用上限。 |
 
 随包 [cordis.patch.yml](cordis.patch.yml)：
 
@@ -152,49 +182,52 @@ Host HTTP API 仍挂在需要 DSH 对等身份认证的 `/aeb-api`：`GET /healt
 ## 4. 实现与边界
 
 - [src/memory.js](src/memory.js)：AEB Memory 数据模型、输入验证、密钥脱敏、作用域、候选审批、撤销历史、原子持久化、逐条暂停带入、纯本地召回与 usage 计数。AEB Memory 是插件内独立层，**不修改** `vendor/AEB`，也不把日常记忆伪装成 Binder 经验记录；AEB 的方法论（经验、适用条件、证据、强度、退役）体现在候选审批、来源/标签/证据、固定、遗忘与撤销。
-- [src/index.js](src/index.js)：注册 `aeb_memory` 工具；监听 `agent/pre-step` 计算召回；只有用户消息明确含记忆请求才允许助手的 `remember` 直接生效，否则强制候选。注入通过 `systemPrompt.context` 完成；召回在 Binder 不可用时仍工作。新 turn 开始前读取该经验库的学习控制，暂停时以有效 `learning: off` 启动 worker（保留 Binder，禁止写入快照）。会话目录优先读 DSH 0.4 的 `workingDirectory.get(session)`，缺失该服务或会话桩时才回退到 `header.cwd`。AEB Hook 的生命周期、卸载取消、工具审批/沙箱边界保留。
-- [src/controls.js](src/controls.js)：按 bank 串行、原子地保存自动学习暂停/恢复控制；文件损坏时 fail-closed 为暂停学习，不猜测用户意图。
-- [src/studio.js](src/studio.js) / [src/store.js](src/store.js) / [src/activity.js](src/activity.js)：`/aeb-api`、快照投影、隔离演示、按库计数、有界安全时间线。`POST /memory` 与 `POST /control` 分别调用 MemoryService 和 LearningControls；`approve/reject/undo/pauseRecall/resumeRecall` 仅 UI surface 可用。
-- [src/client.js](src/client.js)：原生主面板、侧栏入口、日常记忆与经验绑定双视图、中英词典、主题 token CSS、内联原创图标；无 iframe、`document.body` 写 DOM、远程脚本、第三方资源、Client Harness 包直接导入。UI 仅使用普通 `role=group` + `aria-pressed` 按钮，真假选项卡语义不混用；提供可见焦点、状态/警报角色、减少动效与窄屏布局。
+- [src/index.js](src/index.js)：注册 `aeb_memory` 工具；监听 `agent/pre-step` 计算召回并记录当轮 `modelSelection`；只有用户消息明确含记忆请求才允许助手的 `remember` 直接生效，否则强制候选。注入通过 `systemPrompt.context` 完成；召回在 Binder 不可用时仍工作。新 turn 开始前读取该经验库的学习控制，暂停时以有效 `learning: off` 启动 worker（保留 Binder，禁止写入快照）。在完成的回合之后、独立于 Binder 的 async task 中按库开关调度摘要，并随插件卸载取消和等待任务。会话目录优先读 DSH 0.4 的 `workingDirectory.get(session)`，缺失该服务或会话桩时才回退到 `header.cwd`。AEB Hook 的生命周期、卸载取消、工具审批/沙箱边界保留。
+- [src/digest.js](src/digest.js)：有界、脱敏的回合轨迹构建；不可信数据提示与严格 JSON 候选解析；逐库滚动预算与轮次去重账本；通过 `ctx.llm.stream` 发起无工具调用，只写候选。模型不可用、证据不足、预算耗尽或失败都只返回状态，不抛出到 DSH turn。
+- [src/controls.js](src/controls.js)：按 bank 串行、原子地保存自动学习暂停/恢复与自动总结开关；文件损坏时 fail-closed 为暂停学习和关闭总结，不猜测用户意图。
+- [src/studio.js](src/studio.js) / [src/store.js](src/store.js) / [src/activity.js](src/activity.js)：`/aeb-api`、快照投影、隔离演示、按库计数、有界安全时间线。`POST /memory` 与 `POST /control` 分别调用 MemoryService 和 LearningControls；`approve/reject/undo/pauseRecall/resumeRecall` 仅 UI surface 可用。overview 计算当前工作区/日常记忆对应的 bank 与自动总结状态。
+- [src/client.js](src/client.js)：原生主面板、侧栏入口、日常记忆与经验绑定双视图、自动总结开关卡片、中英词典、主题 token CSS、内联原创图标；无 iframe、`document.body` 写 DOM、远程脚本、第三方资源、Client Harness 包直接导入。UI 仅使用普通 `role=group` + `aria-pressed` 按钮，真假选项卡语义不混用；提供可见焦点、状态/警报角色、减少动效与窄屏布局。
 - [src/worker.js](src/worker.js) / [bridge](bridge) / [vendor/AEB](vendor/AEB)：原版每任务隔离 Python 通信与 Binder；vendor 未修改。出处与许可见 [NOTICE.md](NOTICE.md)。
 - 记忆文件与撤销历史是本地用户数据；卸载不会删除 `$DSH_HOME/aeb-memory`、AEB 经验库或合成演示。误存的内容可用 UI「遗忘」；需要完全清除时可在确认后删除对应存储文件。
-- 已知边界：召回是词法相关度 + 固定/类型权重，不做向量语义搜索，也不调用模型判断相关性；未自动从整段任务日志抽取并提交候选，捕获来自显式 `remember`/`propose`。未实现跨设备同步、合并多个库、敏感信息完整 DLP、多用户隔离或语义去重。隐藏的归档和编辑历史在本地最多保留有限的最近 30 次操作；导出不包含历史。
+- 已知边界：召回是词法相关度 + 固定/类型权重，不做向量语义搜索，也不调用模型判断相关性。隐式提取仅限显式开启的回合后自动总结：只生成候选，需要用户批准，证据由模型生成；候选去重是规范化后的文本精确匹配，不做语义去重。未实现跨设备同步、合并多个库、完整 DLP、多用户隔离，也未实现把候选自动导出为 DSH Skill。隐藏的归档和编辑历史在本地最多保留有限的最近 30 次操作；导出不包含历史。
 
 ## 5. 验证与复现
 
 验证环境：Windows、Python 3.13.9、运行中的 DSH Desktop `0.4.0-rc.1`。离线测试不调用真实模型且不读写真实验库。
 
 ```powershell
-# 原版 Python 回归 20 项 + Node adapter / Memory / Studio 测试
+# 原版 Python 回归 20 项 + Node adapter / Memory / Studio / controls / digest 测试
 npm test
 # 真实 DSH AgentLoop 的离线集成（模型与 shell 是内存替身）
 npm install --ignore-scripts
 npm run test:harness
 ```
 
-0.5.0 实测覆盖：
+0.6.0 实测覆盖：
 
 - Python 回归 20 项：AEB 五种动作、建议原文送达、冻结快照、真实回执、语义学习预算/提供方校验、retry 六任务门槛。
-- Host adapter 7 项：回执过滤、配置校验、warning code、显式“记住”请求识别、不可用 Python 保留 DSH 权限、单条前台筛选与 `ask` 保持、worker 取消。
+- Host adapter 7 项：回执过滤、配置校验（含自动总结默认值与边界）、warning code、显式“记住”请求识别、不可用 Python 保留 DSH 权限、单条前台筛选与 `ask` 保持、worker 取消。
 - AEB Memory 10 项：凭据脱敏；显式记忆生成本地生效记录与持久化；候选只能由用户批准且未批准前绝不召回；工作区隔离、固定优先、词法相关、使用计数；编辑/范围/固定/遗忘/撤销/归档；拒绝候选不可召回；长度、标签、种类、上限校验；当前项目视图/计数按工作目录隔离且编辑不误迁移；逐条暂停带入保持保存/固定且停止召回与 usage 计数、可恢复与撤销；候选在批准前可修改且保持候选状态。
-- controls 2 项：按 bank 的自动学习暂停/恢复持久化、隔离与串行写入；损坏控制文件 fail-closed 为暂停并拒绝猜测性改写。
-- Studio 6 项：真实快照投影、损坏库隔离、隔离演示与 HTTP、按库时间线计数/白名单与旧版按事件回填、Memory HTTP 与控制 API 的读写/错误码、资源清单。
-- 真实 DSH 0.4.0-rc.1 AgentLoop 集成 5 项（使用 `ctx.agents.create()`，加载 `workingDirectory` 并断言它能返回会话目录）：AEB 拦截第三次重复失败；空库七轮 `pwsh` 学习后拦截；可信无进展元数据三步提醒；Memory 工具注册、助手不能自批准、仅生效的工作区记忆自动出现在请求动态上下文、候选不出现；预置暂停控制后七轮均不学习也不拦截（快照保持 `M_000000`）。
-- 运行中的 Desktop App：新侧栏「AEB 记忆」、默认日常记忆页状态、绑定回执提示、中文/英文与深色/浅色主题和右侧说明/存储路径正常渲染；用 Studio 表单实际新增、固定、编辑、遗忘、撤销；逐条暂停带入后 `<AEB_MEMORY_CONTEXT>` 立即消失、恢复后回归；通过真实 UI 暂停/恢复自动学习并确认状态与提示更新；用真实 `aeb_memory` 工具验证助手自行 `remember` 被降级为候选、候选 `propose` 展示在黄色审核区、忽略后不生效、确认启用后生效；保存/编辑/固定后查看 `<AEB_MEMORY_CONTEXT>` 随之更新，遗忘后立即移除。所有临时记忆与临时控制状态已从实际存储清除。
+- controls 3 项：按 bank 的自动学习暂停/恢复、自动总结开关持久化、隔离、插件默认回退与串行写入；损坏控制文件 fail-closed 为暂停学习和关闭总结，并拒绝猜测性改写。
+- Studio 6 项：真实快照投影、损坏库隔离、隔离演示与 HTTP、按库时间线计数/白名单与旧版按事件回填、Memory HTTP 与控制 API 的读写/错误码（含自动总结开关与 overview 状态）、资源清单。
+- digest 4 项：只纳入可见用户/助手文本、工具参数与结果，排除运行上下文/推理/合成消息并脱敏截断；提示词的不可信数据边界与严格 JSON/fenced 解析；滚动预算、轮次去重、持久化、并发串行、损坏账本 fail-closed；完整 `ExperienceDigest` 只写带来源和证据的候选、不自动启用、重复跳过、预算生效。
+- 真实 DSH 0.4.0-rc.1 AgentLoop 集成 6 项（使用 `ctx.agents.create()`，加载 `workingDirectory` 并断言它能返回会话目录）：AEB 拦截第三次重复失败；空库七轮 `pwsh` 学习后拦截；可信无进展元数据三步提醒；Memory 工具注册、助手不能自批准、仅生效的工作区记忆自动出现在请求动态上下文、候选不出现；预置暂停控制后七轮均不学习也不拦截（快照保持 `M_000000`）；通过真实控制文件开启自动总结后，完成的回合只触发一次当轮模型摘要请求并只保存带摘要来源的候选，活动记忆仍为 0、预算账本记录一次调用。
+- 运行中的 Desktop App：新侧栏「AEB 记忆」、默认日常记忆页状态、绑定回执提示、中文/英文与深色/浅色主题和右侧说明/存储路径正常渲染；用 Studio 表单实际新增、固定、编辑、遗忘、撤销；逐条暂停带入后 `<AEB_MEMORY_CONTEXT>` 立即消失、恢复后回归；通过真实 UI 暂停/恢复自动学习并确认状态与提示更新；0.6 的自动总结卡片默认未开启，实际在界面开启后按钮变为「关闭自动总结」、状态为「已开启」，`controls.json` 写入该工作区库 `autoSummarize: true`；关闭后写入 `false` 并恢复「未开启」。这轮 UI 验证没有发送会话消息，因此没有触发真实摘要模型调用，也没有产生摘要账本。用真实 `aeb_memory` 工具验证助手自行 `remember` 被降级为候选、候选 `propose` 展示在黄色审核区、忽略后不生效、确认启用后生效；保存/编辑/固定后查看 `<AEB_MEMORY_CONTEXT>` 随之更新，遗忘后立即移除。所有临时记忆与临时控制状态已从实际存储清除。
 
-未运行 SWE-bench / WebArena 评测，未调用真实 DeepSeek API。召回相关性是本地词法近似，真实日常使用效果仍需按自己的记忆和任务评估。
+未运行 SWE-bench / WebArena 评测，未调用真实 DeepSeek API；自动总结的真实 DSH 集成使用离线脚本模型来验证 `llm` 调用链和候选治理。召回相关性是本地词法近似，真实日常使用效果仍需按自己的记忆和任务评估。
 
 ## 6. 文件结构
 
 | 路径 | 作用 |
 | --- | --- |
 | [src/memory.js](src/memory.js) | AEB Memory：store、脱敏、授权模型、召回、逐条暂停带入、counters、undo、export。 |
-| [src/controls.js](src/controls.js) | 按经验库保存的自动学习暂停/恢复控制（不修改 AEB 快照）。 |
-| [src/index.js](src/index.js) | DSH Host：`aeb_memory` 工具、自动记忆上下文、AEB Python Hook、Studio API 注册。 |
+| [src/controls.js](src/controls.js) | 按库保存的自动学习暂停/恢复与自动总结开关（不修改 AEB 快照）。 |
+| [src/digest.js](src/digest.js) | 可选的回合后经验总结：轨迹读取与脱敏、候选解析、预算账本、只写候选。 |
+| [src/index.js](src/index.js) | DSH Host：`aeb_memory` 工具、自动记忆上下文、自动总结调度、AEB Python Hook、Studio API 注册。 |
 | [src/studio.js](src/studio.js) / [src/store.js](src/store.js) / [src/activity.js](src/activity.js) | Studio HTTP、AEB 快照投影、隔离演示、按库安全时间线。 |
-| [src/client.js](src/client.js) | 原生 Client 模块：日常记忆 UI + 经验绑定 UI、i18n、主题样式、图标。 |
+| [src/client.js](src/client.js) | 原生 Client 模块：日常记忆 UI + 自动总结卡片 + 经验绑定 UI、i18n、主题样式、图标。 |
 | [src/worker.js](src/worker.js) / [bridge](bridge) / [vendor/AEB](vendor/AEB) | 原版 AEB Binder 与 Python 隔离通信，vendor 锁定未改。 |
-| [tests/memory.test.js](tests/memory.test.js) / [tests/controls.test.js](tests/controls.test.js) / [tests/studio.test.js](tests/studio.test.js) / [tests/adapter.test.js](tests/adapter.test.js) / [tests/harness.integration.mjs](tests/harness.integration.mjs) | 治理/召回/学习控制/Studio/适配器/真实 AgentLoop 测试。 |
+| [tests/memory.test.js](tests/memory.test.js) / [tests/controls.test.js](tests/controls.test.js) / [tests/studio.test.js](tests/studio.test.js) / [tests/adapter.test.js](tests/adapter.test.js) / [tests/digest.test.js](tests/digest.test.js) / [tests/harness.integration.mjs](tests/harness.integration.mjs) | 治理/召回/控制与预算/Studio/适配器/自动总结/真实 AgentLoop 测试。 |
 | [locale/zh.json](locale/zh.json) / [locale/en.json](locale/en.json) / [icon.svg](icon.svg) | 插件管理器标题描述与原创图标。 |
 
 上游版权与引用见 [NOTICE.md](NOTICE.md)。AEB Studio 图标为本插件原创几何图形。
