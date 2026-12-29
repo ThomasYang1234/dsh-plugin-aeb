@@ -147,7 +147,7 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
       })
     }
     return {
-      version: version ?? '0.4.0',
+      version: version ?? '0.5.0',
       now: new Date().toISOString(),
       config: {
         learning: config.learning, model: config.model ?? null, snapshot: config.snapshot ?? null,
@@ -225,7 +225,7 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
         return
       }
       if (suffix === '/health' && req.method === 'GET') {
-        send(res, 200, { ok: true, version: version ?? '0.4.0' })
+        send(res, 200, { ok: true, version: version ?? '0.5.0' })
         return
       }
       if (suffix === '/overview' || suffix === '/demo' || suffix === '/health' || suffix === '/memory' || suffix === '/memory/export' || suffix === '/control') {
@@ -248,7 +248,7 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
     log,
     memory,
     controls,
-    version: version ?? '0.4.0',
+    version: version ?? '0.5.0',
     bankId: bankIdFor,
     trackWorkspace(memoryPath, cwd) {
       memory.setCurrentWorkspace(cwd)

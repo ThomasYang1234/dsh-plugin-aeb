@@ -8,7 +8,7 @@ import { defaultPython, Worker } from './worker.js'
 
 export const name = 'aeb'
 export const inject = ['tools', 'systemPrompt']
-export const version = '0.4.0'
+export const version = '0.5.0'
 
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0, 24)
 const text = message => message.content.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -82,8 +82,7 @@ function snapshot(state) {
   }
 }
 
-function setup(state, config, agent, messages) {
-  const cwd = agent.session.header?.cwd || process.cwd()
+function setup(state, config, agent, messages, cwd = agent.session.header?.cwd || process.cwd()) {
   const repository = hash(cwd)
   const home = process.env.DSH_HOME || join(homedir(), '.dsh')
   const memory = config.memory ?? join(home, 'aeb', repository)
@@ -104,6 +103,18 @@ export function apply(ctx, options) {
   const memoryContexts = new WeakMap()
   const recalledTurns = new WeakMap()
   const rememberAllowed = new WeakMap()
+  // DSH 0.4 owns a Session's effective directory in the workingDirectory service, not just the
+  // creation-time session.header.cwd. Keep the header fallback for older hosts and unit stubs.
+  const sessionDirectory = session => {
+    const service = typeof ctx.get === 'function' ? ctx.get('workingDirectory') : undefined
+    if (service && typeof service.get === 'function' && session) {
+      try {
+        const current = service.get(session)
+        if (typeof current === 'string' && current) return current
+      } catch { /* fall back without breaking memory recall for a session stub */ }
+    }
+    return session?.header?.cwd || process.cwd()
+  }
 
   // AEB Memory is independent of the Python Binder: it still recalls when the Binder is unavailable.
   ctx.systemPrompt.context({
@@ -115,7 +126,7 @@ export function apply(ctx, options) {
     if (decision.kind !== 'enter' || signal.aborted) return decision
     try {
       const { session } = agent
-      const cwd = agent.session.header?.cwd || process.cwd()
+      const cwd = sessionDirectory(session)
       studio.memory.setCurrentWorkspace(cwd)
       await studio.memory.ready
       const userMessages = messages.filter(m => m.source.kind === 'user')
@@ -163,7 +174,7 @@ export function apply(ctx, options) {
       async execute(args, exec) {
         try {
           if (!args || typeof args !== 'object') return { ok: false, error: 'MEMORY_INVALID_INPUT' }
-          const cwd = exec.agent?.session?.header?.cwd || process.cwd()
+          const cwd = sessionDirectory(exec.agent?.session)
           studio.memory.setCurrentWorkspace(cwd)
           const actor = { surface: 'agent', workspace: cwd, session: sessionAlias(exec.agent?.session) }
           if (args.action === 'remember' && !rememberAllowed.get(exec.agent?.session)) {
@@ -223,7 +234,8 @@ export function apply(ctx, options) {
     let state = live.get(session)
     if (state?.turn !== turn) {
       if (state) stop(state)
-      const starting = setup(undefined, config, agent, messages)
+      const cwd = sessionDirectory(session)
+      const starting = setup(undefined, config, agent, messages, cwd)
       let paused = false
       if (config.learning !== 'off') {
         try { paused = await studio.isLearningPaused(studio.bankId(starting.memory)) } catch (error) {
@@ -233,7 +245,7 @@ export function apply(ctx, options) {
       // Paused learning still runs the Binder and existing experiences, but starts this turn
       // with learning off so no post-turn update can advance the snapshot.
       const effective = paused ? { ...config, learning: 'off' } : config
-      state = { turn, worker: new Worker(effective), sessionAlias: sessionAlias(session), paused }
+      state = { turn, worker: new Worker(effective), sessionAlias: sessionAlias(session), paused, cwd }
       live.set(session, state)
     }
     if (state.stopped) return decision
@@ -242,10 +254,10 @@ export function apply(ctx, options) {
       if (first) await finishing.get(session)
       const previous = snapshot(state)
       if (!first && messages.some(m => m.source.kind === 'user')) previous.gap = true
-      const spec = first ? setup(state, state.paused ? { ...config, learning: 'off' } : config, agent, messages) : undefined
+      const spec = first ? setup(state, state.paused ? { ...config, learning: 'off' } : config, agent, messages, state.cwd) : undefined
       if (first) {
         state.bankId = studio.bankId(spec.memory)
-        void studio.trackWorkspace(spec.memory, agent.session.header?.cwd || process.cwd())
+        void studio.trackWorkspace(spec.memory, state.cwd)
           .catch(error => ctx.logger.warn('[AEB Studio] ' + error.message))
       }
       const packet = first

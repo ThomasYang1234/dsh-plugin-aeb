@@ -63,6 +63,7 @@ window.__ModuleLoader__.load({
       'a11y.tagsInput': 'Memory tags',
       'a11y.pinCheckbox': 'Pin memory for priority recall',
       'a11y.memoryActions': 'Memory actions',
+      'a11y.editCandidate': 'Edit candidate memory before approval',
       'a11y.approveMemory': 'Approve and enable memory',
       'a11y.rejectMemory': 'Ignore candidate memory',
       'a11y.editMemory': 'Edit memory',
@@ -132,6 +133,7 @@ window.__ModuleLoader__.load({
       'memory.activeTitle': 'Active memories',
       'memory.activeCount': '{count} active',
       'memory.candidateNote': 'Candidate · not recalled yet',
+      'memory.candidateEditHint': 'Saving keeps this memory as a candidate. You still decide whether to enable it.',
       'memory.stats.active': 'Active memories',
       'memory.stats.activeSub': 'Pinned first: {count}',
       'memory.stats.activeSubPaused': 'Pinned first: {pinned} · {paused} recall-paused',
@@ -373,6 +375,7 @@ window.__ModuleLoader__.load({
       'a11y.tagsInput': '记忆标签',
       'a11y.pinCheckbox': '固定记忆并优先召回',
       'a11y.memoryActions': '记忆操作',
+      'a11y.editCandidate': '在启用前编辑候选记忆',
       'a11y.approveMemory': '确认启用此记忆',
       'a11y.rejectMemory': '忽略候选记忆',
       'a11y.editMemory': '编辑记忆',
@@ -442,6 +445,7 @@ window.__ModuleLoader__.load({
       'memory.activeTitle': '生效中的记忆',
       'memory.activeCount': '{count} 条生效',
       'memory.candidateNote': '候选 · 尚未带入上下文',
+      'memory.candidateEditHint': '保存后仍是待确认候选；是否启用仍由你决定。',
       'memory.stats.active': '生效记忆',
       'memory.stats.activeSub': '固定优先：{count} 条',
       'memory.stats.activeSubPaused': '固定优先：{pinned} 条 · {paused} 条暂停带入',
@@ -1382,7 +1386,45 @@ window.__ModuleLoader__.load({
           h('span', { className: 'aebx-mem-note' }, t('memory.updated', { time: relativeTime(t, item.updatedAt, now) }))))
     }
 
-    function CandidateCard({ t, item, memory, now, busy, onApprove, onReject }) {
+    function CandidateCard({ t, item, memory, now, busy, onApprove, onReject, onUpdate }) {
+      const [editing, setEditing] = useState(false)
+      const [draftText, setDraftText] = useState(item.text)
+      const [draftKind, setDraftKind] = useState(memoryKind(item.kind))
+      const [draftScope, setDraftScope] = useState(item.scope === 'global' ? 'global' : 'workspace')
+      const [draftTags, setDraftTags] = useState((item.tags || []).join(', '))
+      const [draftEvidence, setDraftEvidence] = useState(item.evidence || '')
+      const beginEdit = () => {
+        setDraftText(item.text); setDraftKind(memoryKind(item.kind))
+        setDraftScope(item.scope === 'global' ? 'global' : 'workspace'); setDraftTags((item.tags || []).join(', '))
+        setDraftEvidence(item.evidence || ''); setEditing(true)
+      }
+      const save = async event => {
+        event.preventDefault()
+        if (busy || !draftText.trim()) return
+        const updated = await onUpdate({ id: item.id, text: draftText, kind: draftKind, scope: draftScope, tags: draftTags, evidence: draftEvidence })
+        if (updated) setEditing(false)
+      }
+      if (editing) {
+        return h('article', { className: 'aebx-candidate' },
+          h('form', { className: 'aebx-mem-edit', onSubmit: save, 'aria-label': t('a11y.editCandidate') },
+            h('textarea', { className: 'aebx-mem-textarea', rows: 2, maxLength: 600, required: true, value: draftText, 'aria-label': t('a11y.memoryText'), onChange: event => setDraftText(event.target.value) }),
+            h('div', { className: 'aebx-mem-fields' },
+              h('label', { className: 'aebx-field' }, h('span', { className: 'aebx-field-label' }, t('memory.kindLabel')),
+                h('select', { className: 'aebx-select', value: draftKind, 'aria-label': t('a11y.kindSelect'), onChange: event => setDraftKind(event.target.value) },
+                  MEMORY_KINDS.map(value => h('option', { key: value, value }, t('memory.kind.' + value))))),
+              h('label', { className: 'aebx-field' }, h('span', { className: 'aebx-field-label' }, t('memory.scopeLabel')),
+                h('select', { className: 'aebx-select', value: draftScope, 'aria-label': t('a11y.scopeSelect'), onChange: event => setDraftScope(event.target.value) },
+                  h('option', { value: 'workspace' }, t('memory.scope.workspace')),
+                  h('option', { value: 'global' }, t('memory.scope.global')))),
+              h('label', { className: 'aebx-field' }, h('span', { className: 'aebx-field-label' }, t('memory.tagsLabel')),
+                h('input', { className: 'aebx-input', type: 'text', value: draftTags, maxLength: 160, 'aria-label': t('a11y.tagsInput'), onChange: event => setDraftTags(event.target.value) }))),
+            h('label', { className: 'aebx-field' }, h('span', { className: 'aebx-field-label' }, t('memory.evidence')),
+              h('input', { className: 'aebx-input', type: 'text', value: draftEvidence, maxLength: 240, onChange: event => setDraftEvidence(event.target.value) })),
+            h('p', { className: 'aebx-mem-note' }, t('memory.candidateEditHint')),
+            h('div', { className: 'aebx-mem-actions', role: 'group', 'aria-label': t('a11y.memoryActions'), style: { marginTop: '9px', justifyContent: 'flex-start' } },
+              h('button', { type: 'submit', className: 'aebx-button aebx-button-primary', disabled: busy || !draftText.trim() }, t('memory.saveEdit')),
+              h('button', { type: 'button', className: 'aebx-button', disabled: busy, onClick: () => setEditing(false) }, t('memory.cancelEdit')))))
+      }
       return h('article', { className: 'aebx-candidate' },
         h('p', { className: 'aebx-candidate-text' }, item.text),
         item.evidence ? h('p', { className: 'aebx-candidate-evidence' }, h('strong', null, t('memory.evidence') + ': '), item.evidence) : null,
@@ -1394,6 +1436,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'aebx-mem-note' }, relativeTime(t, item.createdAt, now))),
         h('div', { className: 'aebx-mem-actions', role: 'group', 'aria-label': t('a11y.memoryActions'), style: { marginTop: '9px', justifyContent: 'flex-start' } },
           h('button', { type: 'button', className: 'aebx-button aebx-button-primary', disabled: busy, onClick: () => onApprove(item.id) }, t('memory.approve')),
+          h('button', { type: 'button', className: 'aebx-button', disabled: busy, onClick: beginEdit }, t('memory.edit')),
           h('button', { type: 'button', className: 'aebx-button', disabled: busy, onClick: () => onReject(item.id) }, t('memory.reject'))))
     }
 
@@ -1474,7 +1517,7 @@ window.__ModuleLoader__.load({
                   h('a', { className: 'aebx-button', href: API + '/memory/export', download: 'aeb-memory.json', title: t('a11y.exportMemory') }, t('memory.export')))),
               candidates.length > 0 ? h('div', { className: 'aebx-mem-candidates' },
                 h('div', { className: 'aebx-mem-cand-head' }, t('memory.candidatesTitle'), h('small', null, t('memory.candidatesCount', { count: candidates.length })), h('small', null, '· ' + t('memory.reviewHint'))),
-                h('div', { className: 'aebx-candidate-list' }, candidates.map(item => h(CandidateCard, { key: item.id, t, item, memory, now, busy, onApprove: approve, onReject: reject })))) : null,
+                h('div', { className: 'aebx-candidate-list' }, candidates.map(item => h(CandidateCard, { key: item.id, t, item, memory, now, busy, onApprove: approve, onReject: reject, onUpdate: update })))) : null,
               active.length > 0 && activeScopes.length > 1 ? h('div', { className: 'aebx-mem-filter', role: 'group', 'aria-label': t('memory.filterLabel') },
                 ['all', ...activeScopes].map(scope => h('button', { key: scope, type: 'button', className: 'aebx-chip', 'aria-pressed': scopeFilter === scope ? 'true' : 'false', onClick: () => setScopeFilter(scope) },
                   t('memory.filter.' + scope)))) : null,
