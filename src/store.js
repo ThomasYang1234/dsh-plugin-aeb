@@ -20,6 +20,7 @@ export function studioPaths(home = process.env.DSH_HOME || join(homedir(), '.dsh
     registry: join(meta, 'workspaces.json'),
     activity: join(meta, 'activity.json'),
     controls: join(meta, 'controls.json'),
+    digest: join(absolute, 'aeb-memory', 'digest.json'),
     demo: join(absolute, 'aeb-demo', 'synthetic-demo'),
   }
 }

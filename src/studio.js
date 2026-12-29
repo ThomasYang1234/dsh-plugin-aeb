@@ -137,6 +137,15 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
       ?? listing.banks.find(bank => bank.id === listing.defaultBankId) ?? null
     const activity = log.snapshot()
     const learningPaused = selected ? await controls.paused(selected.id) : false
+    const autoSummarize = selected ? await controls.autoSummarize(selected.id, config.autoSummarize) : false
+    const memoryView = await memory.view()
+    const memoryWorkspace = memoryView.workspace?.path ?? null
+    const memoryBankId = memoryWorkspace
+      ? config.memory
+        ? bankIdFor(resolve(config.memory))
+        : bankIdFor(join(paths.root, createHash('sha256').update(memoryWorkspace).digest('hex').slice(0, 24)))
+      : null
+    const memoryAutoSummarize = memoryBankId ? await controls.autoSummarize(memoryBankId, config.autoSummarize) : false
     const active = []
     for (const state of live.values()) {
       if (state.stopped) continue
@@ -147,16 +156,19 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
       })
     }
     return {
-      version: version ?? '0.5.0',
+      version: version ?? '0.6.0',
       now: new Date().toISOString(),
       config: {
         learning: config.learning, model: config.model ?? null, snapshot: config.snapshot ?? null,
         trace: config.trace, maxCalls: config.maxCalls, python: config.python, memory: config.memory ?? null,
+        autoSummarize, autoSummarizeMaxCalls: config.autoSummarizeMaxCalls,
+        autoSummarizeMaxChars: config.autoSummarizeMaxChars, autoSummarizeMaxTokens: config.autoSummarizeMaxTokens,
       },
       banks: listing.banks.map(headerOf), defaultBankId: listing.defaultBankId, selected, live: active,
-      controls: { learningPaused, error: controls.loadError },
+      controls: { learningPaused, autoSummarize, error: controls.loadError },
+      memoryBankId, memoryAutoSummarize,
       activity: activity.events.slice().reverse(), counters: log.countersFor(selected?.id), writeFailed: activity.writeFailed,
-      memory: await memory.view(),
+      memory: memoryView,
     }
   }
 
@@ -215,17 +227,23 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
       }
       if (suffix === '/control' && req.method === 'POST') {
         const input = await readJsonBody(req)
+        const hasLearning = input && typeof input === 'object' && Object.hasOwn(input, 'learningPaused')
+        const hasSummary = input && typeof input === 'object' && Object.hasOwn(input, 'autoSummarize')
         if (!input || typeof input !== 'object' || Array.isArray(input)
             || typeof input.bankId !== 'string' || !/^[a-f0-9]{12}$/.test(input.bankId)
-            || typeof input.learningPaused !== 'boolean') {
-          throw new MemoryError('MEMORY_INVALID_INPUT', 'A control request needs bankId and learningPaused')
+            || (!hasLearning && !hasSummary)
+            || (hasLearning && typeof input.learningPaused !== 'boolean')
+            || (hasSummary && typeof input.autoSummarize !== 'boolean')) {
+          throw new MemoryError('MEMORY_INVALID_INPUT', 'A control request needs bankId and a boolean control')
         }
-        const result = await controls.setPaused(input.bankId, input.learningPaused)
+        const result = {}
+        if (hasLearning) Object.assign(result, await controls.setPaused(input.bankId, input.learningPaused))
+        if (hasSummary) Object.assign(result, await controls.setAutoSummarize(input.bankId, input.autoSummarize))
         send(res, 200, { ok: true, bankId: input.bankId, ...result })
         return
       }
       if (suffix === '/health' && req.method === 'GET') {
-        send(res, 200, { ok: true, version: version ?? '0.5.0' })
+        send(res, 200, { ok: true, version: version ?? '0.6.0' })
         return
       }
       if (suffix === '/overview' || suffix === '/demo' || suffix === '/health' || suffix === '/memory' || suffix === '/memory/export' || suffix === '/control') {
@@ -248,7 +266,7 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
     log,
     memory,
     controls,
-    version: version ?? '0.5.0',
+    version: version ?? '0.6.0',
     bankId: bankIdFor,
     trackWorkspace(memoryPath, cwd) {
       memory.setCurrentWorkspace(cwd)
@@ -262,6 +280,7 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
     snapshot() { return log.snapshot() },
     overview,
     isLearningPaused: bankId => controls.paused(bankId),
+    isAutoSummarizeEnabled: (bankId, fallback = false) => controls.autoSummarize(bankId, fallback),
     ensureDemo,
     handle,
     async dispose() {

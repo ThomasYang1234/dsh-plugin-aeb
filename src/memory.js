@@ -266,9 +266,18 @@ export class MemoryService {
         status, pinned: status === 'active' && input.pinned === true, recallPaused: false,
         tags: normalizeTags(input.tags), evidence: evidence.text,
         source: {
-          kind: status === 'candidate' ? 'agent' : 'user', via: surface === 'ui' ? 'studio' : 'agent',
+          kind: status === 'candidate' ? 'agent' : 'user',
+          via: surface === 'ui' ? 'studio' : actor?.via === 'digest' ? 'digest' : 'agent',
           session: typeof actor?.session === 'string' ? actor.session.slice(0, 24) : null,
           ...(Number.isSafeInteger(actor?.turn) ? { turn: actor.turn } : {}),
+          ...(actor?.via === 'digest' && actor.digest && typeof actor.digest === 'object' ? {
+            digest: {
+              turn: Number.isSafeInteger(actor.digest.turn) ? actor.digest.turn : null,
+              transcriptHash: typeof actor.digest.transcriptHash === 'string' ? actor.digest.transcriptHash.slice(0, 24) : null,
+              provider: typeof actor.digest.provider === 'string' ? actor.digest.provider.slice(0, 64) : null,
+              model: typeof actor.digest.model === 'string' ? actor.digest.model.slice(0, 128) : null,
+            },
+          } : {}),
         },
         createdAt: now, updatedAt: now, lastUsedAt: null, useCount: 0, archivedReason: null,
       },

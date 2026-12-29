@@ -2,13 +2,14 @@
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
+import { ExperienceDigest } from './digest.js'
 import { MEMORY_KINDS, MEMORY_SCOPES, MEMORY_TEXT_LIMIT } from './memory.js'
 import { createStudio, sessionAlias, API_PREFIX } from './studio.js'
 import { defaultPython, Worker } from './worker.js'
 
 export const name = 'aeb'
 export const inject = ['tools', 'systemPrompt']
-export const version = '0.5.0'
+export const version = '0.6.0'
 
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0, 24)
 const text = message => message.content.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -35,6 +36,7 @@ export function settings(options = {}) {
     python: defaultPython, memory: undefined, snapshot: undefined, learning: 'off',
     model: undefined, trace: false, maxCalls: 8, timeoutMs: 15000,
     finishTimeoutMs: 300000, maxOutputChars: 65536,
+    autoSummarize: false, autoSummarizeMaxCalls: 3, autoSummarizeMaxChars: 12000, autoSummarizeMaxTokens: 700,
   }
   for (const [key, value] of Object.entries(options)) {
     if (!Object.hasOwn(config, key)) throw new Error('AEB unknown option ' + key)
@@ -51,10 +53,20 @@ export function settings(options = {}) {
     if (!process.env.DEEPSEEK_API_KEY?.trim()) throw new Error('AEB learning requires DEEPSEEK_API_KEY')
   }
   if (typeof config.trace !== 'boolean') throw new Error('AEB trace must be boolean')
+  if (typeof config.autoSummarize !== 'boolean') throw new Error('AEB autoSummarize must be boolean')
   for (const key of ['timeoutMs', 'finishTimeoutMs', 'maxOutputChars', 'maxCalls']) {
     if (!Number.isSafeInteger(config[key]) || config[key] < 1 || config[key] > 2147483647) {
       throw new Error('AEB invalid ' + key)
     }
+  }
+  if (!Number.isSafeInteger(config.autoSummarizeMaxCalls) || config.autoSummarizeMaxCalls < 1 || config.autoSummarizeMaxCalls > 50) {
+    throw new Error('AEB invalid autoSummarizeMaxCalls')
+  }
+  if (!Number.isSafeInteger(config.autoSummarizeMaxChars) || config.autoSummarizeMaxChars < 2000 || config.autoSummarizeMaxChars > 50000) {
+    throw new Error('AEB invalid autoSummarizeMaxChars')
+  }
+  if (!Number.isSafeInteger(config.autoSummarizeMaxTokens) || config.autoSummarizeMaxTokens < 128 || config.autoSummarizeMaxTokens > 4096) {
+    throw new Error('AEB invalid autoSummarizeMaxTokens')
   }
   return config
 }
@@ -99,6 +111,20 @@ export function apply(ctx, options) {
   const finishingAborts = new Set()
   const denied = new Map()
   const studio = createStudio({ config, live, logger: ctx.logger, version })
+  const resolveLlm = () => {
+    try {
+      const service = typeof ctx.get === 'function' ? ctx.get('llm') : undefined
+      return service ?? ctx.llm
+    } catch {
+      // Optional: auto-summary is simply unavailable without the LLM service.
+      return undefined
+    }
+  }
+  const digest = new ExperienceDigest({
+    resolveLlm, memory: studio.memory, config, logger: ctx.logger, file: studio.paths.digest,
+  })
+  const digestAbort = new AbortController()
+  const digestTasks = new Set()
   const report = data => { if (config.trace) ctx.logger.info('[AEB] ' + JSON.stringify(data)) }
   const memoryContexts = new WeakMap()
   const recalledTurns = new WeakMap()
@@ -114,6 +140,25 @@ export function apply(ctx, options) {
       } catch { /* fall back without breaking memory recall for a session stub */ }
     }
     return session?.header?.cwd || process.cwd()
+  }
+
+  function scheduleDigest(session, state, event) {
+    if (event.data.reason?.kind !== 'completed' || !state.bankId || !Number.isFinite(state.digestStartSeq)
+        || !state.digestSelection?.provider || !state.digestSelection?.model) return
+    const task = (async () => {
+      if (!await studio.isAutoSummarizeEnabled(state.bankId, config.autoSummarize)) return
+      const result = await digest.run({
+        session, turn: state.turn, startSeq: state.digestStartSeq, endSeq: event.seq,
+        bankId: state.bankId, sessionAlias: state.sessionAlias, cwd: state.cwd,
+        provider: state.digestSelection.provider, model: state.digestSelection.model,
+        signal: digestAbort.signal,
+      })
+      report({ digest: result, turn: state.turn })
+    })().catch(error => {
+      ctx.logger.warn('[AEB Digest] ' + (error?.code || error?.name || 'Error'))
+    })
+    digestTasks.add(task)
+    task.then(() => digestTasks.delete(task), () => digestTasks.delete(task))
   }
 
   // AEB Memory is independent of the Python Binder: it still recalls when the Binder is unavailable.
@@ -219,7 +264,12 @@ export function apply(ctx, options) {
     denied.clear()
     const pending = [...finishing.values()]
     for (const controller of finishingAborts) controller.abort()
-    return Promise.allSettled([...pending, studio.dispose()])
+    digestAbort.abort()
+    return (async () => {
+      // Let in-flight Binder and digest work settle before closing their shared stores and ledger.
+      await Promise.allSettled([...pending, ...digestTasks])
+      await Promise.allSettled([digest.dispose(), studio.dispose()])
+    })()
   })
 
   ctx.systemPrompt.context({
@@ -227,7 +277,7 @@ export function apply(ctx, options) {
     text: ({ session }) => live.get(session)?.advice || '',
   })
 
-  ctx.on('agent/pre-step', async ({ agent, turn, step, messages, signal }, next) => {
+  ctx.on('agent/pre-step', async ({ agent, turn, step, messages, signal, modelSelection }, next) => {
     const decision = await next()
     if (decision.kind !== 'enter' || signal.aborted) return decision
     const { session } = agent
@@ -245,7 +295,14 @@ export function apply(ctx, options) {
       // Paused learning still runs the Binder and existing experiences, but starts this turn
       // with learning off so no post-turn update can advance the snapshot.
       const effective = paused ? { ...config, learning: 'off' } : config
-      state = { turn, worker: new Worker(effective), sessionAlias: sessionAlias(session), paused, cwd }
+      state = {
+        turn, worker: new Worker(effective), sessionAlias: sessionAlias(session), paused, cwd,
+        digestStartSeq: session.seq,
+        digestSelection: {
+          provider: typeof modelSelection?.provider === 'string' ? modelSelection.provider : null,
+          model: typeof modelSelection?.model === 'string' ? modelSelection.model : null,
+        },
+      }
       live.set(session, state)
     }
     if (state.stopped) return decision
@@ -287,6 +344,7 @@ export function apply(ctx, options) {
     const data = event.data
     if (event.type === 'turn/end' && data.turn === state.turn) {
       live.delete(session)
+      scheduleDigest(session, state, event)
       if (state.stopped) return
       if (state.token) denied.delete(state.token)
       const controller = new AbortController()

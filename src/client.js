@@ -122,6 +122,7 @@ window.__ModuleLoader__.load({
       'memory.updated': 'Updated {time}',
       'memory.sourceAgent': 'Proposed by the assistant',
       'memory.sourceManual': 'Added by you',
+      'memory.sourceDigest': 'Auto-summary',
       'memory.evidence': 'Why it was proposed',
       'memory.reviewHint': 'Candidates never enter the prompt until you approve them.',
       'memory.emptyTitle': 'No memories yet',
@@ -148,12 +149,12 @@ window.__ModuleLoader__.load({
       'memory.howTitle': 'How memory enters context',
       'memory.howPinned': 'Pinned memories are recalled first on every step in their scope.',
       'memory.howRelevant': 'Other memories are ranked by relevance to the current message; preferences and conventions act as standing guidance.',
-      'memory.howCandidates': 'Agent-proposed candidates stay out of the prompt until you approve them.',
+      'memory.howCandidates': 'Candidates proposed by the assistant or an enabled auto-summary stay out of the prompt until you approve them.',
       'memory.howForget': 'Forgetting removes a memory from future recall immediately. Pause recall keeps it saved but skips it until you resume.',
       'memory.boundaryTitle': 'Boundaries and storage',
-      'memory.boundaryLocal': 'Local only: memories live on this device and never call a model to be saved or recalled.',
+      'memory.boundaryLocal': 'Memories are stored locally. Auto-summary is the only memory feature that calls a model, and only after you enable it.',
       'memory.boundaryData': 'Memory is context, not authorization. DSH permissions, approvals and sandboxing still apply.',
-      'memory.boundaryTrust': 'Agent proposals need review; untrusted content should not be saved as facts.',
+      'memory.boundaryTrust': 'Assistant and auto-summary proposals need review; generated evidence is not verified ground truth.',
       'memory.boundaryRedact': 'Common secrets are redacted before saving, but avoid pasting credentials.',
       'memory.storePath': 'Store file',
       'memory.rulesCount': 'Up to {count} memories per step · about {chars} characters budget',
@@ -163,6 +164,16 @@ window.__ModuleLoader__.load({
       'memory.bindingLearningPaused': 'automatic learning is paused; existing experience still binds',
       'memory.bindingLearningOff': 'learning is off; existing experience still binds',
       'memory.bindingOpen': 'Open experience binding',
+      'memory.digest.eyebrow': 'AEB / AUTO-SUMMARY',
+      'memory.digest.title': 'Automatic experience digest',
+      'memory.digest.body': 'After a completed task, ask the current model to propose reusable lessons. They remain candidates until you approve them.',
+      'memory.digest.cost': 'Uses the session model and one extra model call; API charges may apply.',
+      'memory.digest.limit': 'Up to {calls} calls per bank per 24 hours · {tokens} output tokens each',
+      'memory.digest.eligibility': 'Only completed turns with at least two tool calls are considered.',
+      'memory.digest.on': 'On',
+      'memory.digest.off': 'Off',
+      'memory.digest.enable': 'Enable auto-summary',
+      'memory.digest.disable': 'Turn off auto-summary',
       'notice.memorySaved': 'Memory saved.',
       'notice.memorySavedRedacted': 'Memory saved after redacting secrets.',
       'notice.memoryUpdated': 'Memory updated.',
@@ -175,6 +186,8 @@ window.__ModuleLoader__.load({
       'notice.memoryRecallResumed': 'Recall resumed.',
       'notice.learningPaused': 'Automatic learning paused for this bank. Existing experience still binds.',
       'notice.learningResumed': 'Automatic learning resumed for this bank.',
+      'notice.digestEnabled': 'Auto-summary enabled for this bank. It only proposes candidates; nothing is enabled automatically.',
+      'notice.digestDisabled': 'Auto-summary disabled for this bank.',
       'memory.error.MEMORY_TEXT_REQUIRED': 'Write something to remember first.',
       'memory.error.MEMORY_TEXT_TOO_LONG': 'Keep a memory under 600 characters.',
       'memory.error.MEMORY_TOO_MANY_TAGS': 'Use at most five tags.',
@@ -186,6 +199,7 @@ window.__ModuleLoader__.load({
       'memory.error.MEMORY_LIMIT': 'The memory store is full. Forget a few items first.',
       'memory.errorGeneric': 'Could not update memory. Please try again.',
       'error.control': 'Could not update the learning control. Please try again.',
+      'error.digestControl': 'Could not update the auto-summary setting. Please try again.',
       'runtime.learningPausedValue': 'Paused by you',
       'runtime.learningPausedHint': 'Takes effect on the next turn; existing experience still binds.',
       'runtime.pauseLearning': 'Pause automatic learning',
@@ -434,6 +448,7 @@ window.__ModuleLoader__.load({
       'memory.updated': '更新于 {time}',
       'memory.sourceAgent': '由助手提议',
       'memory.sourceManual': '由你添加',
+      'memory.sourceDigest': '自动总结',
       'memory.evidence': '提议依据',
       'memory.reviewHint': '候选记忆不会进入提示词，直到你确认启用。',
       'memory.emptyTitle': '还没有日常记忆',
@@ -460,12 +475,12 @@ window.__ModuleLoader__.load({
       'memory.howTitle': '记忆如何进入上下文',
       'memory.howPinned': '固定记忆会在其范围内优先进入每一步上下文。',
       'memory.howRelevant': '其余记忆按与当前消息的相关度排序；偏好与约定作为常用指引。',
-      'memory.howCandidates': '助手提议的候选记忆不会进入提示词，直到你确认启用。',
+      'memory.howCandidates': '助手或自动总结生成的候选不会进入提示词，直到你确认启用。',
       'memory.howForget': '遗忘后，该记忆立即从后续召回中移除。暂停带入则仍保留记忆，只是在你恢复前不再自动带入。',
       'memory.boundaryTitle': '边界与存储',
-      'memory.boundaryLocal': '仅保存在本机：保存与召回都不调用模型。',
+      'memory.boundaryLocal': '记忆保存在本机；只有显式开启的自动总结会调用模型。',
       'memory.boundaryData': '记忆只是上下文，不是授权。DSH 的权限、审批和沙箱仍然生效。',
-      'memory.boundaryTrust': '助手提议需要你确认；不要把不可信内容当作事实保存。',
+      'memory.boundaryTrust': '助手与自动总结的提议都需要你确认；生成的证据不是已核验事实。',
       'memory.boundaryRedact': '保存前会隐藏常见密钥格式，但仍请避免粘贴凭据。',
       'memory.storePath': '存储文件',
       'memory.rulesCount': '每步最多 {count} 条 · 约 {chars} 字符预算',
@@ -475,6 +490,16 @@ window.__ModuleLoader__.load({
       'memory.bindingLearningPaused': '自动学习已暂停，已有经验仍会绑定',
       'memory.bindingLearningOff': '学习未启用，已有经验仍会绑定',
       'memory.bindingOpen': '查看经验绑定',
+      'memory.digest.eyebrow': 'AEB / 自动总结',
+      'memory.digest.title': '自动总结经验',
+      'memory.digest.body': '完成一项任务后，用当轮模型提炼可复用的经验；只会生成待你确认的候选，不会自动启用。',
+      'memory.digest.cost': '使用当轮会话模型，并额外产生一次模型调用；可能计费。',
+      'memory.digest.limit': '每个经验库每 24 小时最多 {calls} 次 · 每次最多 {tokens} 输出 token',
+      'memory.digest.eligibility': '只有正常完成且至少调用两次工具的任务会被总结。',
+      'memory.digest.on': '已开启',
+      'memory.digest.off': '未开启',
+      'memory.digest.enable': '开启自动总结',
+      'memory.digest.disable': '关闭自动总结',
       'notice.memorySaved': '记忆已保存。',
       'notice.memorySavedRedacted': '已隐藏敏感信息并保存记忆。',
       'notice.memoryUpdated': '记忆已更新。',
@@ -487,6 +512,8 @@ window.__ModuleLoader__.load({
       'notice.memoryRecallResumed': '已恢复自动带入。',
       'notice.learningPaused': '已暂停这个经验库的自动学习；已有经验仍会绑定。',
       'notice.learningResumed': '已恢复这个经验库的自动学习。',
+      'notice.digestEnabled': '已为当前经验库开启自动总结；只会生成候选，不会自动启用。',
+      'notice.digestDisabled': '已关闭当前经验库的自动总结。',
       'memory.error.MEMORY_TEXT_REQUIRED': '先写下要记住的内容。',
       'memory.error.MEMORY_TEXT_TOO_LONG': '单条记忆请控制在 600 字以内。',
       'memory.error.MEMORY_TOO_MANY_TAGS': '标签最多 5 个。',
@@ -498,6 +525,7 @@ window.__ModuleLoader__.load({
       'memory.error.MEMORY_LIMIT': '记忆库已满，请先遗忘一些条目。',
       'memory.errorGeneric': '记忆更新失败，请重试。',
       'error.control': '学习控制更新失败，请重试。',
+      'error.digestControl': '自动总结开关更新失败，请重试。',
       'runtime.learningPausedValue': '已由你暂停',
       'runtime.learningPausedHint': '下一轮起生效；已有经验仍会绑定。',
       'runtime.pauseLearning': '暂停自动学习',
@@ -826,6 +854,8 @@ window.__ModuleLoader__.load({
 .aebx-binding-eyebrow { flex: none; color: var(--aebx-business-fg); font-size: 10px; line-height: 17px; letter-spacing: .11em; font-weight: 600; }
 .aebx-runtime-control { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px; margin-top: 13px; padding-top: 12px; border-top: .5px solid var(--dsw-alias-border-l1); }
 .aebx-runtime-control-note { flex: 1 1 170px; margin: 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 17px; }
+.aebx-digest-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 11px; }
+.aebx-digest-control .aebx-button { height: 30px; }
 .aebx-mem-add { padding: 16px 17px; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); }
 .aebx-mem-add-title { margin: 0; font-size: 14px; line-height: 22px; font-weight: 500; }
 .aebx-mem-add-hint { margin: 3px 0 0; color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 18px; }
@@ -871,6 +901,7 @@ window.__ModuleLoader__.load({
 .aebx-mem-badge.is-kind { color: var(--aebx-business-fg); background: color-mix(in srgb, var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary)) 8%, transparent); border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary)) 20%, transparent); }
 .aebx-mem-badge.is-pinned { color: var(--aebx-warn-fg); background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 24%, transparent); }
 .aebx-mem-badge.is-paused { color: var(--dsw-alias-label-secondary); background: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent); border-style: dashed; }
+.aebx-mem-badge.is-digest { color: var(--aebx-business-fg); background: color-mix(in srgb, var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary)) 9%, transparent); border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary)) 22%, transparent); }
 .aebx-tag { color: var(--dsw-alias-label-secondary); font-size: 10.5px; line-height: 17px; }
 .aebx-mem-edit { display: flex; flex-direction: column; gap: 9px; margin-top: 10px; }
 .aebx-mem-edit .aebx-mem-textarea { min-height: 60px; }
@@ -1364,7 +1395,8 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'aebx-button', disabled: busy, onClick: () => setEditing(false) }, t('memory.cancelEdit')))))
       }
       const useText = item.useCount > 0 ? t('memory.useCount', { count: item.useCount }) : t('memory.neverUsed')
-      const sourceText = item.source?.kind === 'agent' ? t('memory.sourceAgent') : t('memory.sourceManual')
+      const sourceText = item.source?.via === 'digest' ? t('memory.sourceDigest')
+        : item.source?.kind === 'agent' ? t('memory.sourceAgent') : t('memory.sourceManual')
       return h('article', { className: 'aebx-mem-card' },
         h('div', { className: 'aebx-mem-card-top' },
           h('p', { className: 'aebx-mem-text' }, item.text),
@@ -1431,6 +1463,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'aebx-mem-meta' },
           h('span', { className: 'aebx-mem-badge is-kind' }, t('memory.kind.' + memoryKind(item.kind))),
           h('span', null, memoryScopeText(t, item, memory)),
+          item.source?.via === 'digest' ? h('span', { className: 'aebx-mem-badge is-digest' }, t('memory.sourceDigest')) : null,
           h('span', null, t('memory.candidateNote')),
           item.source?.session ? h('span', null, t('activity.session', { session: item.source.session })) : null,
           h('span', { className: 'aebx-mem-note' }, relativeTime(t, item.createdAt, now))),
@@ -1440,7 +1473,7 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'aebx-button', disabled: busy, onClick: () => onReject(item.id) }, t('memory.reject'))))
     }
 
-    function MemoryWorkspace({ t, data, onRefresh, onNotice }) {
+    function MemoryWorkspace({ t, data, onRefresh, onNotice, onToggleDigest }) {
       const memory = data.memory || { records: [], counts: {}, totalUseCount: 0, canUndo: false, path: '', workspace: null }
       const counts = memory.counts || {}
       const records = Array.isArray(memory.records) ? memory.records : []
@@ -1528,6 +1561,7 @@ window.__ModuleLoader__.load({
                   : h('div', { className: 'aebx-mem-list' }, visible.map(item => h(MemoryRow, { key: item.id, t, item, memory, now, busy, onUpdate: update, onForget: forget, onRecall: recall }))),
               counts.archived > 0 ? h('p', { className: 'aebx-mem-note', style: { marginTop: '11px' } }, t('memory.archivedCount', { count: counts.archived })) : null)),
           h('div', { className: 'aebx-side' },
+            h(AutoDigestCard, { t, data, busy, onToggle: onToggleDigest }),
             h('section', { className: 'aebx-side-card' },
               h('div', { className: 'aebx-eyebrow' }, t('memory.howEyebrow')),
               h('h2', { className: 'aebx-side-title' }, t('memory.howTitle')),
@@ -1553,6 +1587,23 @@ window.__ModuleLoader__.load({
           h('span', { className: 'aebx-binding-eyebrow' }, t('memory.bindingEyebrow')),
           h('span', null, pieces.join(' · '))),
         h('button', { type: 'button', className: 'aebx-button', onClick: onOpen }, t('memory.bindingOpen')))
+    }
+
+    function AutoDigestCard({ t, data, busy, onToggle }) {
+      const on = data?.memoryAutoSummarize === true
+      const calls = Number.isSafeInteger(data?.config?.autoSummarizeMaxCalls) ? data.config.autoSummarizeMaxCalls : 3
+      const tokens = Number.isSafeInteger(data?.config?.autoSummarizeMaxTokens) ? data.config.autoSummarizeMaxTokens : 700
+      return h('section', { className: 'aebx-side-card aebx-digest-card' },
+        h('div', { className: 'aebx-eyebrow' }, t('memory.digest.eyebrow')),
+        h('h2', { className: 'aebx-side-title' }, t('memory.digest.title')),
+        h('p', { className: 'aebx-side-note' }, t('memory.digest.body')),
+        h('p', { className: 'aebx-side-note' }, t('memory.digest.cost')),
+        h('p', { className: 'aebx-side-note' }, t('memory.digest.limit', { calls, tokens })),
+        h('div', { className: 'aebx-digest-control' },
+          h('button', { type: 'button', className: 'aebx-button', disabled: busy || !data?.memoryBankId, 'aria-pressed': on ? 'true' : 'false', onClick: onToggle },
+            t(on ? 'memory.digest.disable' : 'memory.digest.enable')),
+          h('span', { className: 'aebx-mem-badge' + (on ? ' is-digest' : '') }, t(on ? 'memory.digest.on' : 'memory.digest.off'))),
+        h('p', { className: 'aebx-side-note' }, t('memory.digest.eligibility')))
     }
 
     function AebStudio(props) {
@@ -1681,6 +1732,27 @@ window.__ModuleLoader__.load({
         }
       }, [busy, data?.controls?.learningPaused, load])
 
+      const toggleDigest = useCallback(async () => {
+        if (busy || !data?.memoryBankId) return
+        setBusy(true)
+        setNotice(null)
+        const next = !Boolean(data?.memoryAutoSummarize)
+        try {
+          const response = await fetch(API + '/control', {
+            method: 'POST', cache: 'no-store', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ bankId: data.memoryBankId, autoSummarize: next }),
+          })
+          if (!response.ok) throw new Error('HTTP_' + response.status)
+          const loaded = await load(selectedRef.current, { silent: true })
+          if (loaded) setNotice({ kind: 'success', key: next ? 'notice.digestEnabled' : 'notice.digestDisabled' })
+        } catch {
+          setNotice({ kind: 'error', key: 'error.digestControl' })
+        } finally {
+          if (mountedRef.current) setBusy(false)
+        }
+      }, [busy, data?.memoryBankId, data?.memoryAutoSummarize, load])
+
       const selected = data?.selected ?? null
       const config = data?.config || {}
       const now = Date.now()
@@ -1769,7 +1841,7 @@ window.__ModuleLoader__.load({
               h('span', null, t('footer.boundary'))))
         ]
         content = view === 'memory'
-          ? h(MemoryWorkspace, { t, data, onRefresh: () => load(selectedRef.current, { silent: true }), onNotice: setNotice })
+          ? h(MemoryWorkspace, { t, data, onRefresh: () => load(selectedRef.current, { silent: true }), onNotice: setNotice, onToggleDigest: toggleDigest })
           : bindingContent
       }
 
