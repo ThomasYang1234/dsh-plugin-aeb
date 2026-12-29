@@ -67,6 +67,7 @@ async function runScenario(options = {}) {
 
 async function runTurns(scratch, memory, { turns = 1, learning = 'off', shell = 'bash', progressSignal = false, withMemory = false, pauseLearning = false }) {
   const ctx = new Context()
+  let handle
   const previousHome = process.env.DSH_HOME
   // Studio's timeline and workspace index are local state: isolate them too.
   process.env.DSH_HOME = join(scratch, 'aeb-home')
@@ -81,7 +82,7 @@ async function runTurns(scratch, memory, { turns = 1, learning = 'off', shell = 
     }
     for (const service of [
       'llm', 'session-store', 'session-data-persisted', 'session-projection',
-      'system-prompt', 'tools', 'tool-registry-native', 'agent', 'agent-loop',
+      'system-prompt', 'tools', 'tool-registry-native', 'agent', 'agent-loop', 'fs-local', 'working-directory',
     ]) {
       const mod = await load('dsh-' + service)
       await ctx.plugin(mod.default ?? mod)
@@ -137,7 +138,14 @@ async function runTurns(scratch, memory, { turns = 1, learning = 'off', shell = 
       const denied = await memoryTool.execute({ action: 'approve', id: implicit.record.id }, memoryExec)
       assert.deepEqual(denied, { ok: false, error: 'MEMORY_USER_ONLY' })
     }
-    const agent = await ctx.agentLoop.create('aeb-integration', { provider: 'offline', model: 'script' }, { cwd: scratch })
+    handle = await ctx.agents.create({
+      sessionId: 'aeb-integration',
+      agentOptions: { provider: 'offline', model: 'script' },
+      meta: { cwd: scratch },
+    })
+    const agent = handle.agent
+    assert.equal(resolve(ctx.get('workingDirectory').get(agent.session)), resolve(scratch),
+      'DSH 0.4 workingDirectory service is mounted and owns the session directory')
     const counts = []
     for (let turn = 1; turn <= turns; turn++) {
       // Deliberately start the next turn immediately. AEB must await the previous commit.
@@ -173,6 +181,7 @@ async function runTurns(scratch, memory, { turns = 1, learning = 'off', shell = 
     return { counts, requests: adapter.requests }
   } finally {
     // Disposal waits for the final post-turn worker, including a skipped redirect.
+    await handle?.dispose()
     await ctx.fiber.dispose()
     if (previousHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = previousHome

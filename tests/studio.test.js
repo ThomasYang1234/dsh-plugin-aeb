@@ -292,7 +292,7 @@ test('Studio HTTP memory actions share the service, scope data and support undo/
 
 test('Manifest advertises a DSH client half and every declared resource exists', async () => {
   const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-    assert.equal(manifest.version, '0.4.0')
+    assert.equal(manifest.version, '0.5.0')
   assert.equal(manifest.exports['./client'], './src/client.js')
   assert.ok(manifest.files.includes('src'))
   assert.ok(manifest.files.includes('locale/*.json'))

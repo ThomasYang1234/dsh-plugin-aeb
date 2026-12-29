@@ -227,6 +227,34 @@ test('Input validation and user-only approval behave explicitly', async () => {
   })
 })
 
+test('Candidates can be refined before approval and stay pending until enabled', async () => {
+  await withService(async ({ service }) => {
+    const proposed = await service.perform(agent, {
+      action: 'propose', text: 'commit 前运行 test。', kind: 'workflow', evidence: '原始观察',
+    })
+    assert.equal(proposed.record.status, 'candidate')
+    const edited = await service.perform(ui, {
+      action: 'update', id: proposed.record.id, text: '提交前运行 pnpm test。', kind: 'convention',
+      tags: ['testing'], evidence: '用户补充：仓库使用 pnpm。',
+    })
+    assert.equal(edited.record.status, 'candidate')
+    assert.equal(edited.record.text, '提交前运行 pnpm test。')
+    assert.equal(edited.record.kind, 'convention')
+    assert.deepEqual(edited.record.tags, ['testing'])
+    assert.equal(edited.record.evidence, '用户补充：仓库使用 pnpm。')
+    let view = await service.view()
+    assert.equal(view.counts.active, 0)
+    assert.equal(view.counts.candidate, 1)
+    assert.equal(service.recall(service.currentWorkspace, '提交前运行 pnpm test').ids.length, 0)
+    const approved = await service.perform(ui, { action: 'approve', id: edited.record.id })
+    assert.equal(approved.record.status, 'active')
+    assert.equal(approved.record.text, '提交前运行 pnpm test。')
+    view = await service.view()
+    assert.equal(view.counts.active, 1)
+    assert.equal(view.counts.candidate, 0)
+  })
+})
+
 test('Rejected proposals stay archived and cannot be recalled; invalid ids are rejected', async () => {
   await withService(async ({ service }) => {
     const candidate = await service.perform(agent, { action: 'propose', text: '建议不要保存这条。', kind: 'preference' })
