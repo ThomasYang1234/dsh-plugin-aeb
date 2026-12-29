@@ -13,7 +13,7 @@ function run(executable, argv, cwd = process.cwd()) {
 
 if (action === 'test') {
   run(defaultPython, ['-IB', '-X', 'utf8', '-m', 'unittest', 'discover', '-s', 'tests', '-v'], root)
-  run(process.execPath, ['--test', 'tests/adapter.test.js', 'tests/memory.test.js', 'tests/studio.test.js', 'tests/controls.test.js'], root)
+  run(process.execPath, ['--test', 'tests/adapter.test.js', 'tests/memory.test.js', 'tests/studio.test.js', 'tests/controls.test.js', 'tests/digest.test.js'], root)
 } else if (['demo', 'demo-store', 'init', 'inspect'].includes(action)) {
   run(defaultPython, ['-IB', '-X', 'utf8', server, action, ...args])
 } else {

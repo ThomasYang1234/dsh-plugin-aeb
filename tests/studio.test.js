@@ -24,7 +24,12 @@ async function withTempHome(fn) {
 }
 
 function config(overrides = {}) {
-  return { python, memory: undefined, snapshot: undefined, learning: 'retry', model: undefined, trace: false, maxCalls: 8, timeoutMs: 15000, finishTimeoutMs: 300000, maxOutputChars: 65536, ...overrides }
+  return {
+    python, memory: undefined, snapshot: undefined, learning: 'retry', model: undefined, trace: false,
+    maxCalls: 8, timeoutMs: 15000, finishTimeoutMs: 300000, maxOutputChars: 65536,
+    autoSummarize: false, autoSummarizeMaxCalls: 3, autoSummarizeMaxChars: 12000, autoSummarizeMaxTokens: 700,
+    ...overrides,
+  }
 }
 
 test('A committed AEB snapshot becomes a small, accurate Studio projection', async () => {
@@ -95,6 +100,7 @@ test('Studio API creates one isolated demo, reports live state and sanitizes its
       assert.equal(overview.defaultBankId, null)
       assert.equal(overview.version, 'test')
       assert.equal(overview.config.learning, 'retry')
+      assert.equal(overview.config.autoSummarizeMaxCalls, 3)
       assert.equal(overview.live.length, 1)
       assert.equal(overview.live[0].delivered, true)
       assert.ok(!JSON.stringify(overview).includes('private-full-session-id'))
@@ -144,7 +150,9 @@ test('Studio API creates one isolated demo, reports live state and sanitizes its
       assert.equal(payload.activity[0].code, 'bridge_exited')
       assert.deepEqual(payload.counters, { decisions: 1, advised: 1, enforced: 1, learned: 1, warnings: 1 })
       assert.equal(payload.selected.experiences[0].supportCount, 6)
-      assert.deepEqual(payload.controls, { learningPaused: false, error: null })
+      assert.deepEqual(payload.controls, { learningPaused: false, autoSummarize: false, error: null })
+      assert.match(payload.memoryBankId, /^[a-f0-9]{12}$/)
+      assert.equal(payload.memoryAutoSummarize, false)
       const controlResponse = await fetch(base + '/aeb-api/control', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bankId: bank, learningPaused: true }),
@@ -159,6 +167,22 @@ test('Studio API creates one isolated demo, reports live state and sanitizes its
       })
       assert.deepEqual(await resumeResponse.json(), { ok: true, bankId: bank, learningPaused: false })
       assert.equal(await studio.isLearningPaused(bank), false)
+      const summaryOn = await fetch(base + '/aeb-api/control', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bankId: payload.memoryBankId, autoSummarize: true }),
+      })
+      assert.equal(summaryOn.status, 200)
+      assert.deepEqual(await summaryOn.json(), { ok: true, bankId: payload.memoryBankId, autoSummarize: true })
+      assert.equal(await studio.isAutoSummarizeEnabled(payload.memoryBankId), true)
+      const summaryOverview = await (await fetch(base + '/aeb-api/overview?bank=' + bank)).json()
+      assert.equal(summaryOverview.memoryAutoSummarize, true)
+      assert.equal(summaryOverview.controls.autoSummarize, false)
+      const summaryOff = await fetch(base + '/aeb-api/control', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bankId: payload.memoryBankId, autoSummarize: false }),
+      })
+      assert.deepEqual(await summaryOff.json(), { ok: true, bankId: payload.memoryBankId, autoSummarize: false })
+      assert.equal(await studio.isAutoSummarizeEnabled(payload.memoryBankId), false)
       const badControl = await fetch(base + '/aeb-api/control', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bankId: '../bad', learningPaused: 'yes' }),
@@ -292,7 +316,7 @@ test('Studio HTTP memory actions share the service, scope data and support undo/
 
 test('Manifest advertises a DSH client half and every declared resource exists', async () => {
   const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-    assert.equal(manifest.version, '0.5.0')
+  assert.equal(manifest.version, '0.6.0')
   assert.equal(manifest.exports['./client'], './src/client.js')
   assert.ok(manifest.files.includes('src'))
   assert.ok(manifest.files.includes('locale/*.json'))

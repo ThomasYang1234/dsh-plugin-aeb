@@ -37,7 +37,15 @@ test('Explicit learning, fixed snapshot and model settings are validated', () =>
   for (const change of [
     { snapshot: 'M_000004', learning: 'retry' }, { snapshot: '..' }, { memory: '../' },
     { trace: 'false' }, { maxCalls: 0 }, { learning: 'deepseek' }, { enableLearning: true },
+    { autoSummarize: 'true' }, { autoSummarizeMaxCalls: 0 }, { autoSummarizeMaxCalls: 51 },
+    { autoSummarizeMaxChars: 1999 }, { autoSummarizeMaxChars: 50001 },
+    { autoSummarizeMaxTokens: 127 }, { autoSummarizeMaxTokens: 4097 },
   ]) assert.throws(() => settings(change))
+  assert.deepEqual(
+    [settings().autoSummarize, settings().autoSummarizeMaxCalls, settings().autoSummarizeMaxChars, settings().autoSummarizeMaxTokens],
+    [false, 3, 12000, 700],
+  )
+  assert.doesNotThrow(() => settings({ autoSummarize: true, autoSummarizeMaxCalls: 50, autoSummarizeMaxChars: 50000, autoSummarizeMaxTokens: 4096 }))
 })
 
 test('Worker failures become stable, content-free warning codes', () => {

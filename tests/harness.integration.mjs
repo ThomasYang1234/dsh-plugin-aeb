@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import * as plugin from '../src/index.js'
+import { DIGEST_SYSTEM_MARKER } from '../src/digest.js'
 import { MemoryService } from '../src/memory.js'
 import { bankIdFor, studioPaths } from '../src/store.js'
 
@@ -22,10 +23,12 @@ const conclusion = 'Check the test environment before retrying.'
 
 class ScriptedAdapter extends LlmAdapter {
   requests = []
+  digestRequests = []
 
-  constructor(shell) {
+  constructor(shell, digestReply = null) {
     super()
     this.shell = shell
+    this.digestReply = digestReply
   }
 
   startTurn(turn) {
@@ -34,6 +37,15 @@ class ScriptedAdapter extends LlmAdapter {
   }
 
   async *stream(request) {
+    if (typeof request.system === 'string' && request.system.includes(DIGEST_SYSTEM_MARKER)) {
+      this.digestRequests.push(request)
+      assert.equal(typeof this.digestReply, 'string', 'Unexpected automatic digest request')
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'text-delta', index: 0, text: this.digestReply }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: this.digestReply } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+      return
+    }
     const step = this.requests.push(request)
     assert.ok(step <= 4, 'Unexpected model request after the final reply')
     if (step <= 3) {
@@ -59,23 +71,36 @@ async function runScenario(options = {}) {
   try {
     const result = await runTurns(scratch, memory, options)
     const store = JSON.parse(await readFile(join(memory, 'store_metadata.json'), 'utf8'))
-    return { ...result, snapshot: store.current_snapshot_id }
+    let memoryState = null
+    let digestBudget = null
+    if (options.autoSummarize) {
+      memoryState = JSON.parse(await readFile(join(scratch, 'aeb-home', 'aeb-memory', 'memory.json'), 'utf8'))
+      digestBudget = JSON.parse(await readFile(join(scratch, 'aeb-home', 'aeb-memory', 'digest.json'), 'utf8'))
+    }
+    return { ...result, snapshot: store.current_snapshot_id, memoryState, digestBudget }
   } finally {
     await rm(scratch, { recursive: true, force: true, maxRetries: 3 })
   }
 }
 
-async function runTurns(scratch, memory, { turns = 1, learning = 'off', shell = 'bash', progressSignal = false, withMemory = false, pauseLearning = false }) {
+async function runTurns(scratch, memory, {
+  turns = 1, learning = 'off', shell = 'bash', progressSignal = false, withMemory = false,
+  pauseLearning = false, autoSummarize = false, digestReply = null,
+}) {
   const ctx = new Context()
   let handle
   const previousHome = process.env.DSH_HOME
   // Studio's timeline and workspace index are local state: isolate them too.
   process.env.DSH_HOME = join(scratch, 'aeb-home')
   try {
-    if (pauseLearning) {
+    if (pauseLearning || autoSummarize) {
       const controlsFile = studioPaths().controls
       await mkdir(dirname(controlsFile), { recursive: true })
-      await writeFile(controlsFile, JSON.stringify({ version: 1, learningPaused: { [bankIdFor(memory)]: true } }), 'utf8')
+      await writeFile(controlsFile, JSON.stringify({
+        version: 1,
+        learningPaused: pauseLearning ? { [bankIdFor(memory)]: true } : {},
+        autoSummarize: autoSummarize ? { [bankIdFor(memory)]: true } : {},
+      }), 'utf8')
     }
     if (learning === 'off') {
       execFileSync(python, ['-IB', server, 'demo-store', memory], { timeout: 20_000, windowsHide: true })
@@ -87,7 +112,7 @@ async function runTurns(scratch, memory, { turns = 1, learning = 'off', shell = 
       const mod = await load('dsh-' + service)
       await ctx.plugin(mod.default ?? mod)
     }
-    const adapter = new ScriptedAdapter(shell)
+    const adapter = new ScriptedAdapter(shell, digestReply)
     ctx.llm.registerAdapter(['offline'], adapter)
     const dispatched = []
     ctx.tools.register({
@@ -178,7 +203,24 @@ async function runTurns(scratch, memory, { turns = 1, learning = 'off', shell = 
       assert.ok(denial?.isError, 'The model must see the denied call as a failed tool result')
       assert.match(denial.content.map(b => b.text).join(' '), /AEB ENFORCE/)
     }
-    return { counts, requests: adapter.requests }
+    if (autoSummarize) {
+      const memoryFile = join(process.env.DSH_HOME, 'aeb-memory', 'memory.json')
+      let saved = false
+      for (let attempt = 0; attempt < 500; attempt++) {
+        try {
+          const state = JSON.parse(await readFile(memoryFile, 'utf8'))
+          if (state.memories?.some(memory => memory.source?.via === 'digest')) {
+            saved = true
+            break
+          }
+        } catch { /* The background digest may not have written its first candidate yet. */ }
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      assert.equal(saved, true, 'The opt-in digest should save a candidate before teardown')
+    } else {
+      assert.equal(adapter.digestRequests.length, 0, 'Auto-summary must not make a model call unless enabled for the bank')
+    }
+    return { counts, requests: adapter.requests, digestRequests: adapter.digestRequests }
   } finally {
     // Disposal waits for the final post-turn worker, including a skipped redirect.
     await handle?.dispose()
@@ -226,4 +268,52 @@ test('Paused automatic learning keeps binding active but does not advance the ex
   const { counts, snapshot } = await runScenario({ turns: 7, learning: 'retry', shell: 'pwsh', pauseLearning: true })
   assert.deepEqual(counts, [3, 3, 3, 3, 3, 3, 3])
   assert.equal(snapshot, 'M_000000')
+})
+
+test('Opt-in post-turn digest uses the real session model and only saves reviewable candidates', { timeout: 60_000 }, async () => {
+  const digestReply = JSON.stringify({ memories: [{
+    text: 'When the same test command fails twice, change the hypothesis instead of retrying it unchanged.',
+    kind: 'pitfall',
+    tags: ['testing', 'retry'],
+    evidence: 'Two test attempts failed and a third identical attempt was vetoed as a repeated failure.',
+  }] })
+  const { counts, digestRequests, memoryState, digestBudget } = await runScenario({
+    autoSummarize: true, digestReply,
+  })
+  assert.deepEqual(counts, [2])
+  assert.equal(digestRequests.length, 1)
+  const [request] = digestRequests
+  assert.equal(request.provider, 'offline')
+  assert.equal(request.model, 'script')
+  assert.equal(request.maxTokens, 700)
+  assert.equal(request.temperature, 0.1)
+  assert.equal(request.tools, undefined)
+  assert.match(request.system, new RegExp(DIGEST_SYSTEM_MARKER))
+  const prompt = request.messages[0].content.filter(block => block.type === 'text').map(block => block.text).join('\n')
+  assert.match(prompt, /Run the test suite and investigate any failure\./)
+  assert.match(prompt, /TOOL_CALL bash/)
+  assert.match(prompt, /AEB ENFORCE/)
+  assert.doesNotMatch(prompt, /<AEB_ADVICE_PACKET>|<AEB_MEMORY_CONTEXT>/)
+
+  assert.equal(memoryState.memories.length, 1)
+  const [candidate] = memoryState.memories
+  assert.equal(candidate.status, 'candidate')
+  assert.equal(candidate.pinned, false)
+  assert.equal(candidate.kind, 'pitfall')
+  assert.equal(candidate.text, 'When the same test command fails twice, change the hypothesis instead of retrying it unchanged.')
+  assert.match(candidate.evidence, /Two test attempts failed/)
+  assert.equal(candidate.source.kind, 'agent')
+  assert.equal(candidate.source.via, 'digest')
+  assert.equal(candidate.source.turn, 1)
+  assert.equal(candidate.source.digest.turn, 1)
+  assert.equal(candidate.source.digest.provider, 'offline')
+  assert.equal(candidate.source.digest.model, 'script')
+  assert.match(candidate.source.digest.transcriptHash, /^[a-f0-9]{24}$/)
+  assert.match(candidate.source.session, /^[a-f0-9]{8}$/)
+  assert.equal(memoryState.memories.filter(memory => memory.status === 'active').length, 0)
+
+  const ledgers = Object.values(digestBudget.banks)
+  assert.equal(ledgers.length, 1)
+  assert.equal(ledgers[0].calls.length, 1)
+  assert.deepEqual(ledgers[0].seen, [candidate.source.session + ':1'])
 })
