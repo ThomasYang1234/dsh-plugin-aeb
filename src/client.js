@@ -124,7 +124,7 @@ window.__ModuleLoader__.load({
       'memory.sourceManual': 'Added by you',
       'memory.sourceDigest': 'Auto-summary',
       'memory.evidence': 'Why it was proposed',
-      'memory.reviewHint': 'Candidates never enter the prompt until you approve them.',
+      'memory.reviewHint': 'Only approved memories can be recalled automatically.',
       'memory.emptyTitle': 'No memories yet',
       'memory.emptyBody': 'Add a preference, project convention or decision above. You can also ask in chat: “Remember …”.',
       'memory.noMatchTitle': 'No matching memories',
@@ -149,7 +149,7 @@ window.__ModuleLoader__.load({
       'memory.howTitle': 'How memory enters context',
       'memory.howPinned': 'Pinned memories are recalled first on every step in their scope.',
       'memory.howRelevant': 'Other memories are ranked by relevance to the current message; preferences and conventions act as standing guidance.',
-      'memory.howCandidates': 'Candidates proposed by the assistant or an enabled auto-summary stay out of the prompt until you approve them.',
+      'memory.howCandidates': 'Candidates stay out of automatic recall until approved. Auto-summary can send them to the session model to avoid duplicates.',
       'memory.howForget': 'Forgetting removes a memory from future recall immediately. Pause recall keeps it saved but skips it until you resume.',
       'memory.boundaryTitle': 'Boundaries and storage',
       'memory.boundaryLocal': 'Memories are stored locally. Auto-summary is the only memory feature that calls a model, and only after you enable it.',
@@ -167,11 +167,52 @@ window.__ModuleLoader__.load({
       'memory.digest.eyebrow': 'AEB / AUTO-SUMMARY',
       'memory.digest.title': 'Automatic experience digest',
       'memory.digest.body': 'After a completed task, ask the current model to propose reusable lessons. They remain candidates until you approve them.',
-      'memory.digest.cost': 'Uses the session model and one extra model call; API charges may apply.',
-      'memory.digest.limit': 'Up to {calls} calls per bank per 24 hours · {tokens} output tokens each',
+      'memory.digest.cost': 'One extra call may incur charges. Tool output and existing memories, including candidates, may be sent to the provider.',
       'memory.digest.eligibility': 'Only completed turns with at least two tool calls are considered.',
       'memory.digest.on': 'On',
       'memory.digest.off': 'Off',
+      'memory.digest.usage': 'Calls in the last 24 hours',
+      'memory.digest.cap': 'Up to {tokens} output tokens per call. Failed attempts count.',
+      'memory.digest.available': 'Next slot at {time}',
+      'memory.digest.latest': 'Latest turn',
+      'memory.digest.none': 'No digest activity recorded for this bank yet.',
+      'memory.digest.running': 'In progress',
+      'memory.digest.completed': 'Completed',
+      'memory.digest.failed': 'Failed',
+      'memory.digest.skipped': 'Skipped',
+      'memory.digest.counts': 'Valid proposals {proposed} · Saved {saved}',
+      'memory.digest.reserved': '1 call reserved',
+      'memory.digest.free': 'No call used',
+      'memory.digest.tokens': 'Tokens in / out',
+      'memory.digest.source': 'View digest source',
+      'memory.digest.session': 'Session alias',
+      'memory.digest.turn': 'Turn',
+      'memory.digest.hash': 'Transcript hash',
+      'memory.digest.provider': 'Provider',
+      'memory.digest.model': 'Model',
+      'memory.digest.unavailable': 'Unavailable',
+      'memory.digest.trust': 'The model proposed this evidence. Check the original session before relying on it. The hash identifies the bounded, redacted input only.',
+      'memory.digest.controls': 'Cannot read controls. Auto-summary is off. Repair controls.json and reload.',
+      'memory.digest.unsaved': 'This result could not be saved. Check disk access before reloading.',
+      'memory.digest.reason.not_completed': 'The turn did not complete normally.',
+      'memory.digest.reason.cancelled': 'The request was cancelled.',
+      'memory.digest.reason.model_unavailable': 'The session model or DSH model service was unavailable.',
+      'memory.digest.reason.insufficient_evidence': 'Needs two tool calls, a direct user message and a visible reply.',
+      'memory.digest.reason.duplicate': 'This turn already used a call.',
+      'memory.digest.reason.budget': 'This bank reached its rolling call limit.',
+      'memory.digest.reason.unreadable': 'Budget unavailable. Calls are blocked until you repair digest.json and reload.',
+      'memory.digest.reason.ledger_write': 'Could not reserve a call. Check disk access.',
+      'memory.digest.reason.turn_read': 'Could not read this turn’s events.',
+      'memory.digest.reason.model_error': 'The model call failed or ended unexpectedly.',
+      'memory.digest.reason.timeout': 'The call timed out after 60 seconds.',
+      'memory.digest.reason.output_limit': 'The model reached its output limit. Partial output was discarded.',
+      'memory.digest.reason.invalid_response': 'The response did not match the expected JSON format.',
+      'memory.digest.reason.invalid_candidates': 'No proposal met the text, kind and evidence requirements.',
+      'memory.digest.reason.empty': 'The model found no reusable lessons.',
+      'memory.digest.reason.duplicates': 'All valid proposals already exist.',
+      'memory.digest.reason.memory_full': 'Memory is full. Review existing records to free space.',
+      'memory.digest.reason.memory_error': 'Could not read or write memory. Check the local store.',
+      'memory.digest.reason.interrupted': 'The previous run ended without a final record. Its reservation still counts.',
       'memory.digest.enable': 'Enable auto-summary',
       'memory.digest.disable': 'Turn off auto-summary',
       'notice.memorySaved': 'Memory saved.',
@@ -450,7 +491,7 @@ window.__ModuleLoader__.load({
       'memory.sourceManual': '由你添加',
       'memory.sourceDigest': '自动总结',
       'memory.evidence': '提议依据',
-      'memory.reviewHint': '候选记忆不会进入提示词，直到你确认启用。',
+      'memory.reviewHint': '只有确认启用后，候选才会参与自动召回。',
       'memory.emptyTitle': '还没有日常记忆',
       'memory.emptyBody': '可以在上方添加偏好、项目约定或决策，也可以直接在对话里说“记住……”。',
       'memory.noMatchTitle': '没有匹配的记忆',
@@ -475,7 +516,7 @@ window.__ModuleLoader__.load({
       'memory.howTitle': '记忆如何进入上下文',
       'memory.howPinned': '固定记忆会在其范围内优先进入每一步上下文。',
       'memory.howRelevant': '其余记忆按与当前消息的相关度排序；偏好与约定作为常用指引。',
-      'memory.howCandidates': '助手或自动总结生成的候选不会进入提示词，直到你确认启用。',
+      'memory.howCandidates': '候选确认前不自动召回。开启自动总结后，可能将候选发给会话模型用于去重。',
       'memory.howForget': '遗忘后，该记忆立即从后续召回中移除。暂停带入则仍保留记忆，只是在你恢复前不再自动带入。',
       'memory.boundaryTitle': '边界与存储',
       'memory.boundaryLocal': '记忆保存在本机；只有显式开启的自动总结会调用模型。',
@@ -493,11 +534,52 @@ window.__ModuleLoader__.load({
       'memory.digest.eyebrow': 'AEB / 自动总结',
       'memory.digest.title': '自动总结经验',
       'memory.digest.body': '完成一项任务后，用当轮模型提炼可复用的经验；只会生成待你确认的候选，不会自动启用。',
-      'memory.digest.cost': '使用当轮会话模型，并额外产生一次模型调用；可能计费。',
-      'memory.digest.limit': '每个经验库每 24 小时最多 {calls} 次 · 每次最多 {tokens} 输出 token',
+      'memory.digest.cost': '额外调用一次，可能计费。工具输出和已有记忆（含候选）可能发往提供方。',
       'memory.digest.eligibility': '只有正常完成且至少调用两次工具的任务会被总结。',
       'memory.digest.on': '已开启',
       'memory.digest.off': '未开启',
+      'memory.digest.usage': '过去 24 小时调用',
+      'memory.digest.cap': '每次最多输出 {tokens} token，失败也占用次数。',
+      'memory.digest.available': '下次可用时间为 {time}',
+      'memory.digest.latest': '最近一轮',
+      'memory.digest.none': '这个库还没有摘要记录。',
+      'memory.digest.running': '总结中',
+      'memory.digest.completed': '已完成',
+      'memory.digest.failed': '失败',
+      'memory.digest.skipped': '已跳过',
+      'memory.digest.counts': '有效提议 {proposed} 条 · 已存候选 {saved} 条',
+      'memory.digest.reserved': '已占 1 次',
+      'memory.digest.free': '未占次数',
+      'memory.digest.tokens': '输入 / 输出 token',
+      'memory.digest.source': '查看摘要来源',
+      'memory.digest.session': '会话别名',
+      'memory.digest.turn': '轮次',
+      'memory.digest.hash': '转录哈希',
+      'memory.digest.provider': '提供方',
+      'memory.digest.model': '模型',
+      'memory.digest.unavailable': '无记录',
+      'memory.digest.trust': '依据由模型提出，可经编辑。请回到原会话核对，哈希仅标识脱敏、截短后的转录。',
+      'memory.digest.controls': '无法读取控制文件，自动总结已关闭。请修复 controls.json 后重载。',
+      'memory.digest.unsaved': '本次状态未能保存。重载前请检查磁盘写入权限。',
+      'memory.digest.reason.not_completed': '本轮没有正常完成。',
+      'memory.digest.reason.cancelled': '请求已取消。',
+      'memory.digest.reason.model_unavailable': '会话模型或 DSH 模型服务不可用。',
+      'memory.digest.reason.insufficient_evidence': '需要两次工具调用、直接用户消息和可见的助手回复。',
+      'memory.digest.reason.duplicate': '本轮已占用过一次调用。',
+      'memory.digest.reason.budget': '本库已达滚动调用上限。',
+      'memory.digest.reason.unreadable': '预算账本不可读，已停止调用。请修复 digest.json 后重载。',
+      'memory.digest.reason.ledger_write': '无法写入预算预占，请检查磁盘写入权限。',
+      'memory.digest.reason.turn_read': '无法读取本轮事件。',
+      'memory.digest.reason.model_error': '模型调用失败或异常结束。',
+      'memory.digest.reason.timeout': '模型调用超过 60 秒，已超时。',
+      'memory.digest.reason.output_limit': '模型达到输出上限，已丢弃不完整结果。',
+      'memory.digest.reason.invalid_response': '返回内容不符合约定的 JSON 格式。',
+      'memory.digest.reason.invalid_candidates': '没有提议同时满足正文、类型和依据要求。',
+      'memory.digest.reason.empty': '模型未提出可复用经验。',
+      'memory.digest.reason.duplicates': '所有有效提议均与已有记忆或候选重复。',
+      'memory.digest.reason.memory_full': '记忆库已满，请先整理已有记录。',
+      'memory.digest.reason.memory_error': '记忆读写失败，请检查本地记忆库。',
+      'memory.digest.reason.interrupted': '上次运行未留下最终结果，预占次数仍计入预算。',
       'memory.digest.enable': '开启自动总结',
       'memory.digest.disable': '关闭自动总结',
       'notice.memorySaved': '记忆已保存。',
@@ -854,6 +936,20 @@ window.__ModuleLoader__.load({
 .aebx-binding-eyebrow { flex: none; color: var(--aebx-business-fg); font-size: 10px; line-height: 17px; letter-spacing: .11em; font-weight: 600; }
 .aebx-runtime-control { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px; margin-top: 13px; padding-top: 12px; border-top: .5px solid var(--dsw-alias-border-l1); }
 .aebx-runtime-control-note { flex: 1 1 170px; margin: 0; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 17px; }
+.aebx-digest-card, .aebx-source { min-width: 0; overflow-wrap: anywhere; }
+.aebx-digest-line { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 10px; }
+.aebx-digest-line strong { font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }
+.aebx-digest-line .is-completed { color: var(--aebx-success-fg); }
+.aebx-digest-line .is-running { color: var(--aebx-business-fg); }
+.aebx-digest-line .is-failed, .aebx-digest-error { color: var(--aebx-error-fg); }
+.aebx-digest-copy { margin: 6px 0 0; font-size: 12px; line-height: 19px; color: var(--dsw-alias-label-secondary); }
+.aebx-digest-receipt { margin-top: 12px; padding-top: 10px; border-top: .5px solid var(--dsw-alias-border-l1); font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.aebx-digest-receipt p { margin: 4px 0 0; line-height: 18px; }
+.aebx-digest-fields { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 3px 12px; margin: 7px 0 0; font-size: 11.5px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.aebx-digest-fields dd { margin: 0; text-align: right; overflow-wrap: anywhere; user-select: text; color: var(--dsw-alias-label-primary); }
+.aebx-source.aebx-details { margin-top: 6px; padding-top: 0; border: none; }
+.aebx-source summary { color: var(--aebx-business-fg); }
+.aebx-source .aebx-digest-fields { margin-top: 0; background: var(--dsw-alias-bg-layer-2); border-radius: var(--dsw-radius-sm); padding: 9px 11px; }
 .aebx-digest-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 11px; }
 .aebx-digest-control .aebx-button { height: 30px; }
 .aebx-mem-add { padding: 16px 17px; border: .5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-lg); background: var(--dsw-alias-bg-layer-1); }
@@ -1415,7 +1511,30 @@ window.__ModuleLoader__.load({
           h('span', { className: 'aebx-mono' }, useText),
           h('span', null, sourceText),
           (item.tags || []).map(tag => h('span', { key: tag, className: 'aebx-tag' }, '#' + tag)),
-          h('span', { className: 'aebx-mem-note' }, t('memory.updated', { time: relativeTime(t, item.updatedAt, now) }))))
+          h('span', { className: 'aebx-mem-note' }, t('memory.updated', { time: relativeTime(t, item.updatedAt, now) }))),
+        h(DigestSource, { t, item }))
+    }
+
+    function DigestFields({ t, rows }) {
+      return h('dl', { className: 'aebx-digest-fields' }, rows.map(([key, value]) =>
+        h(React.Fragment, { key },
+          h('dt', null, t('memory.digest.' + key)),
+          h('dd', { className: 'aebx-mono', dir: 'auto' },
+            (typeof value === 'string' && value) || Number.isSafeInteger(value) ? value : t('memory.digest.unavailable')))))
+    }
+
+    function DigestSource({ t, item }) {
+      const source = item.source
+      if (source?.via !== 'digest') return null
+      const meta = source.digest || {}
+      return h('details', { className: 'aebx-details aebx-source' },
+        h('summary', null, t('memory.digest.source'), h(ChevronGlyph, { size: 12 })),
+        h(DigestFields, { t, rows: [
+          ['session', source.session], ['turn', meta.turn ?? source.turn],
+          ['provider', meta.provider], ['model', meta.model], ['hash', meta.transcriptHash],
+        ] }),
+        item.status === 'active' && item.evidence ? h('p', { className: 'aebx-candidate-evidence' }, item.evidence) : null,
+        h('p', { className: 'aebx-digest-copy' }, t('memory.digest.trust')))
     }
 
     function CandidateCard({ t, item, memory, now, busy, onApprove, onReject, onUpdate }) {
@@ -1467,6 +1586,7 @@ window.__ModuleLoader__.load({
           h('span', null, t('memory.candidateNote')),
           item.source?.session ? h('span', null, t('activity.session', { session: item.source.session })) : null,
           h('span', { className: 'aebx-mem-note' }, relativeTime(t, item.createdAt, now))),
+        h(DigestSource, { t, item }),
         h('div', { className: 'aebx-mem-actions', role: 'group', 'aria-label': t('a11y.memoryActions'), style: { marginTop: '9px', justifyContent: 'flex-start' } },
           h('button', { type: 'button', className: 'aebx-button aebx-button-primary', disabled: busy, onClick: () => onApprove(item.id) }, t('memory.approve')),
           h('button', { type: 'button', className: 'aebx-button', disabled: busy, onClick: beginEdit }, t('memory.edit')),
@@ -1589,21 +1709,52 @@ window.__ModuleLoader__.load({
         h('button', { type: 'button', className: 'aebx-button', onClick: onOpen }, t('memory.bindingOpen')))
     }
 
+    function DigestReceipt({ t, digest }) {
+      const last = digest?.last
+      const d = (key, args) => t('memory.digest.' + key, args)
+      if (digest?.error === 'unreadable') return h('p', { className: 'aebx-digest-error', role: 'alert' }, d('reason.unreadable'))
+      if (!last) return h('p', { className: 'aebx-digest-copy' }, d('none'))
+      const at = new Date(last.at)
+      const rows = [['session', last.session], ['turn', last.turn]]
+      if (last.reserved) rows.push(['provider', last.provider], ['model', last.model])
+      if (last.inputTokens != null || last.outputTokens != null) {
+        rows.push(['tokens', (last.inputTokens ?? '—') + ' / ' + (last.outputTokens ?? '—')])
+      }
+      return h('div', { className: 'aebx-digest-receipt', role: 'status' },
+        h('div', { className: 'aebx-digest-line' },
+          h('span', null, d('latest')), h('strong', { className: 'is-' + last.status }, d(last.status))),
+        h('p', null, h('time', { dateTime: at.toISOString(), title: at.toLocaleString(t('locale')) },
+          absoluteTime(t, at.toISOString())), ' · ', d(last.reserved ? 'reserved' : 'free')),
+        last.reason ? h('p', null, d('reason.' + last.reason)) : null,
+        last.reserved && last.status !== 'running' && last.reason !== 'interrupted'
+          ? h('p', null, d('counts', { proposed: last.proposed, saved: last.saved })) : null,
+        h(DigestFields, { t, rows }),
+        digest.error === 'ledger_write' ? h('p', { className: 'aebx-digest-error', role: 'alert' }, d('unsaved')) : null)
+    }
+
     function AutoDigestCard({ t, data, busy, onToggle }) {
       const on = data?.memoryAutoSummarize === true
-      const calls = Number.isSafeInteger(data?.config?.autoSummarizeMaxCalls) ? data.config.autoSummarizeMaxCalls : 3
-      const tokens = Number.isSafeInteger(data?.config?.autoSummarizeMaxTokens) ? data.config.autoSummarizeMaxTokens : 700
-      return h('section', { className: 'aebx-side-card aebx-digest-card' },
-        h('div', { className: 'aebx-eyebrow' }, t('memory.digest.eyebrow')),
-        h('h2', { className: 'aebx-side-title' }, t('memory.digest.title')),
-        h('p', { className: 'aebx-side-note' }, t('memory.digest.body')),
-        h('p', { className: 'aebx-side-note' }, t('memory.digest.cost')),
-        h('p', { className: 'aebx-side-note' }, t('memory.digest.limit', { calls, tokens })),
+      const digest = data?.memoryDigest
+      const tokens = data?.config?.autoSummarizeMaxTokens ?? 700
+      const d = (key, args) => t('memory.digest.' + key, args)
+      return h('section', { className: 'aebx-side-card aebx-digest-card', 'aria-label': d('title') },
+        h('div', { className: 'aebx-eyebrow' }, d('eyebrow')),
+        h('div', { className: 'aebx-digest-line' },
+          h('h2', { className: 'aebx-side-title' }, d('title')),
+          h('span', { className: 'aebx-mem-badge' + (on ? ' is-digest' : '') }, d(on ? 'on' : 'off'))),
+        h('p', { className: 'aebx-digest-copy' }, d('body'), ' ', d('eligibility')),
+        h('p', { className: 'aebx-digest-copy' }, d('cost')),
         h('div', { className: 'aebx-digest-control' },
-          h('button', { type: 'button', className: 'aebx-button', disabled: busy || !data?.memoryBankId, 'aria-pressed': on ? 'true' : 'false', onClick: onToggle },
-            t(on ? 'memory.digest.disable' : 'memory.digest.enable')),
-          h('span', { className: 'aebx-mem-badge' + (on ? ' is-digest' : '') }, t(on ? 'memory.digest.on' : 'memory.digest.off'))),
-        h('p', { className: 'aebx-side-note' }, t('memory.digest.eligibility')))
+          h('button', { type: 'button', className: 'aebx-button',
+            disabled: busy || !data?.memoryBankId || Boolean(data?.controls?.error),
+            'aria-pressed': on ? 'true' : 'false', onClick: onToggle }, d(on ? 'disable' : 'enable'))),
+        data?.controls?.error ? h('p', { className: 'aebx-digest-error', role: 'alert' }, d('controls')) : null,
+        h('div', { className: 'aebx-digest-receipt' },
+          h('div', { className: 'aebx-digest-line' }, h('span', null, d('usage')),
+            h('strong', null, (digest?.used ?? '—') + ' / ' + (digest?.limit ?? data?.config?.autoSummarizeMaxCalls ?? 3))),
+          h('p', null, d('cap', { tokens })),
+          digest?.availableAt ? h('p', null, d('available', { time: new Date(digest.availableAt).toLocaleString(t('locale')) })) : null),
+        h(DigestReceipt, { t, digest }))
     }
 
     function AebStudio(props) {

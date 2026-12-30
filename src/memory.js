@@ -1,7 +1,7 @@
 /**
  * AEB Memory: user-governed, evidence-backed memories with a small, local store.
  * This is deliberately separate from the AEB binding snapshots. A candidate
- * proposed by an agent never enters a model prompt until the user approves it.
+ * proposed by an agent never enters automatic recall until the user approves it.
  */
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile } from 'node:fs/promises'
@@ -48,7 +48,7 @@ export function sanitizeMemoryText(value) {
   replace(/\b(?:sk|rk|pk)-[A-Za-z0-9_-]{16,}\b/g, '[REDACTED_TOKEN]')
   replace(/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b/g, '[REDACTED_TOKEN]')
   replace(/\bBearer\s+[A-Za-z0-9._~+/-]{10,}=*/gi, 'Bearer [REDACTED]')
-  replace(/(\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\b\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,，。;；]+)/gi,
+  replace(/(\b(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|password|passwd|pwd)\b["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,，。;；]+)/gi,
     (match, prefix) => prefix + '[REDACTED]')
   replace(/([a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+@/gi, (match, prefix) => prefix + '[REDACTED]@')
   text = text.replace(/\s+/g, ' ').trim()
@@ -289,11 +289,26 @@ export class MemoryService {
     return this.state.memories.filter(item => item.status === 'active' || item.status === 'candidate').length
   }
 
+  /** Filter by the originating workspace before clipping the digest prompt. */
+  digestContext(workspace) {
+    return this.enqueue(() => {
+      this.assertWritable()
+      const cwd = workspaceValue(workspace)
+      return this.state.memories.filter(item => (item.scope === 'global' || item.workspace === cwd)
+          && (item.status === 'active' || item.status === 'candidate'))
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 30)
+        .map(({ kind, text, status }) => ({ kind, text, status }))
+    })
+  }
+
   async perform(actor, input = {}) {
     const surface = actor?.surface === 'agent' ? 'agent' : 'ui'
     const action = typeof input.action === 'string' ? input.action : ''
     return this.enqueue(async () => {
       this.assertWritable()
+      if (actor?.via === 'digest' && action !== 'propose') {
+        throw new MemoryError('MEMORY_USER_ONLY', 'An automatic digest may only propose candidates')
+      }
       if (surface === 'agent' && ['approve', 'reject', 'undo', 'pauseRecall', 'resumeRecall'].includes(action)) {
         throw new MemoryError('MEMORY_USER_ONLY', 'Only the user can approve, reject, pause recall or undo a memory')
       }
@@ -308,6 +323,14 @@ export class MemoryService {
       }
       if (action === 'propose') {
         if (surface !== 'agent') throw new MemoryError('MEMORY_AGENT_ONLY', 'Candidates are proposed by the agent')
+        // Check the entire visible store inside the write queue, including any concurrent insert.
+        if (actor?.via === 'digest') {
+          const cwd = workspaceValue(actor.workspace)
+          const key = checkedText(input.text).text.toLowerCase()
+          if (this.state.memories.some(item => (item.scope === 'global' || item.workspace === cwd)
+              && (item.status === 'active' || item.status === 'candidate')
+              && sanitizeMemoryText(item.text).text.toLowerCase() === key)) return { duplicate: true }
+        }
         if (this.activeCount() >= MAX_MEMORIES) throw new MemoryError('MEMORY_LIMIT', 'The memory store is full')
         return this.mutate(() => {
           const built = this.makeRecord(input, surface, actor, 'candidate')
@@ -352,7 +375,7 @@ export class MemoryService {
             const evidence = cleanEvidence(input.evidence)
             record.evidence = evidence.text; redacted = redacted || evidence.redacted
           }
-          if (Object.hasOwn(input, 'pinned')) record.pinned = input.pinned === true
+          if (Object.hasOwn(input, 'pinned')) record.pinned = record.status === 'active' && input.pinned === true
           if (Object.hasOwn(input, 'scope')) {
             const nextScope = normalizeScope(input.scope, record.scope)
             const changed = nextScope !== record.scope
@@ -370,6 +393,9 @@ export class MemoryService {
       if (action === 'forget') {
         const record = this.find(input.id)
         if (!record) throw new MemoryError('MEMORY_NOT_FOUND', 'Memory not found')
+        if (surface === 'agent' && record.status === 'candidate') {
+          throw new MemoryError('MEMORY_USER_ONLY', 'Only the user can dismiss a candidate')
+        }
         if (record.status === 'archived') return { record: clone(record) }
         return this.mutate(() => {
           const before = clone(record)
@@ -385,7 +411,7 @@ export class MemoryService {
         return this.mutate(() => {
           const before = clone(record)
           if (action === 'approve') {
-            record.status = 'active'; record.updatedAt = nowIso()
+            record.status = 'active'; record.pinned = false; record.updatedAt = nowIso()
             record.source = { ...record.source, approvedAt: nowIso() }
           } else {
             record.status = 'archived'; record.archivedReason = 'rejected'; record.pinned = false; record.updatedAt = nowIso()

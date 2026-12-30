@@ -17,17 +17,19 @@ export class LearningControls {
   async load() {
     try {
       const data = JSON.parse(await readFile(this.file, 'utf8'))
-      if (!data || typeof data !== 'object' || typeof data.learningPaused !== 'object'
+      if (!data || typeof data !== 'object' || (data.version !== undefined && data.version !== 1) || typeof data.learningPaused !== 'object'
           || data.learningPaused === null || Array.isArray(data.learningPaused)) throw new Error('invalid controls')
       for (const [bank, paused] of Object.entries(data.learningPaused)) {
-        if (validBank(bank) && typeof paused === 'boolean') this.state.learningPaused[bank] = paused
+        if (!validBank(bank) || typeof paused !== 'boolean') throw new Error('invalid learning control')
+        this.state.learningPaused[bank] = paused
       }
       if (data.autoSummarize !== undefined) {
         if (typeof data.autoSummarize !== 'object' || data.autoSummarize === null || Array.isArray(data.autoSummarize)) {
           throw new Error('invalid auto-summary controls')
         }
         for (const [bank, enabled] of Object.entries(data.autoSummarize)) {
-          if (validBank(bank) && typeof enabled === 'boolean') this.state.autoSummarize[bank] = enabled
+          if (!validBank(bank) || typeof enabled !== 'boolean') throw new Error('invalid auto-summary control')
+          this.state.autoSummarize[bank] = enabled
         }
       }
     } catch (error) {

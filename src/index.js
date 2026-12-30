@@ -9,7 +9,7 @@ import { defaultPython, Worker } from './worker.js'
 
 export const name = 'aeb'
 export const inject = ['tools', 'systemPrompt']
-export const version = '0.6.0'
+export const version = '0.7.0'
 
 const hash = value => createHash('sha256').update(value).digest('hex').slice(0, 24)
 const text = message => message.content.filter(b => b.type === 'text').map(b => b.text).join('\n')
@@ -121,7 +121,7 @@ export function apply(ctx, options) {
     }
   }
   const digest = new ExperienceDigest({
-    resolveLlm, memory: studio.memory, config, logger: ctx.logger, file: studio.paths.digest,
+    resolveLlm, memory: studio.memory, config, logger: ctx.logger, budget: studio.digestBudget,
   })
   const digestAbort = new AbortController()
   const digestTasks = new Set()
@@ -143,19 +143,19 @@ export function apply(ctx, options) {
   }
 
   function scheduleDigest(session, state, event) {
-    if (event.data.reason?.kind !== 'completed' || !state.bankId || !Number.isFinite(state.digestStartSeq)
-        || !state.digestSelection?.provider || !state.digestSelection?.model) return
+    if (!state.bankId) return
     const task = (async () => {
       if (!await studio.isAutoSummarizeEnabled(state.bankId, config.autoSummarize)) return
       const result = await digest.run({
         session, turn: state.turn, startSeq: state.digestStartSeq, endSeq: event.seq,
         bankId: state.bankId, sessionAlias: state.sessionAlias, cwd: state.cwd,
-        provider: state.digestSelection.provider, model: state.digestSelection.model,
+        endReason: event.data.reason?.kind ?? 'unknown',
+        provider: state.digestSelection?.provider, model: state.digestSelection?.model,
         signal: digestAbort.signal,
       })
       report({ digest: result, turn: state.turn })
-    })().catch(error => {
-      ctx.logger.warn('[AEB Digest] ' + (error?.code || error?.name || 'Error'))
+    })().catch(() => {
+      ctx.logger.warn('[AEB Digest] background_task_failed')
     })
     digestTasks.add(task)
     task.then(() => digestTasks.delete(task), () => digestTasks.delete(task))
@@ -268,7 +268,7 @@ export function apply(ctx, options) {
     return (async () => {
       // Let in-flight Binder and digest work settle before closing their shared stores and ledger.
       await Promise.allSettled([...pending, ...digestTasks])
-      await Promise.allSettled([digest.dispose(), studio.dispose()])
+      await studio.dispose()
     })()
   })
 

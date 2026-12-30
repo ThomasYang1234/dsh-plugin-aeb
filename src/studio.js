@@ -5,6 +5,7 @@ import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ActivityLog } from './activity.js'
+import { DigestBudget } from './digest-budget.js'
 import { LearningControls } from './controls.js'
 import { MemoryError, MemoryService } from './memory.js'
 import { bankIdFor, listBanks, rememberWorkspace, studioPaths } from './store.js'
@@ -91,6 +92,7 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
   const log = new ActivityLog(paths.activity)
   const memory = new MemoryService({ file: paths.memory })
   const controls = new LearningControls({ file: paths.controls })
+  const digestBudget = new DigestBudget({ file: paths.digest })
   const pendingWorkspace = new Set()
   let demoTask
 
@@ -156,7 +158,7 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
       })
     }
     return {
-      version: version ?? '0.6.0',
+      version: version ?? '0.7.0',
       now: new Date().toISOString(),
       config: {
         learning: config.learning, model: config.model ?? null, snapshot: config.snapshot ?? null,
@@ -167,6 +169,7 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
       banks: listing.banks.map(headerOf), defaultBankId: listing.defaultBankId, selected, live: active,
       controls: { learningPaused, autoSummarize, error: controls.loadError },
       memoryBankId, memoryAutoSummarize,
+      memoryDigest: await digestBudget.view(memoryBankId, { limit: config.autoSummarizeMaxCalls }),
       activity: activity.events.slice().reverse(), counters: log.countersFor(selected?.id), writeFailed: activity.writeFailed,
       memory: memoryView,
     }
@@ -243,7 +246,7 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
         return
       }
       if (suffix === '/health' && req.method === 'GET') {
-        send(res, 200, { ok: true, version: version ?? '0.6.0' })
+        send(res, 200, { ok: true, version: version ?? '0.7.0' })
         return
       }
       if (suffix === '/overview' || suffix === '/demo' || suffix === '/health' || suffix === '/memory' || suffix === '/memory/export' || suffix === '/control') {
@@ -265,8 +268,9 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
     paths,
     log,
     memory,
+    digestBudget,
     controls,
-    version: version ?? '0.6.0',
+    version: version ?? '0.7.0',
     bankId: bankIdFor,
     trackWorkspace(memoryPath, cwd) {
       memory.setCurrentWorkspace(cwd)
@@ -286,6 +290,7 @@ export function createStudio({ config, live, logger, paths = studioPaths(), vers
     async dispose() {
       await Promise.allSettled([...pendingWorkspace])
       await memory.queue
+      await digestBudget.dispose()
       await controls.dispose()
       await log.flush()
     },
