@@ -22,7 +22,7 @@ Current version: **0.7.0**, verified on DSH Desktop `0.4.0-rc.1`. DSH is evolvin
 
 Requirements: **DeepSeek Harness Desktop `0.4.0-rc.1`** (verified on Windows). Full experience binding also requires Python 3.11+ and `jsonschema`; daily memory works without Python.
 
-1. Use the `dsh-plugin-aeb-0.7.0.tgz` in the latest release.
+1. Use the `dsh-plugin-aeb-0.7.0.tgz` in the [latest release](https://github.com/ThomasYang1234/dsh-plugin-aeb/releases/tag/v0.7.0).
 2. In DSH Desktop, open **Plugins → Add plugin** and enter the absolute path to the local `.tgz` or select the extracted plugin directory. Electron manages the `desktop` profile exclusively in this build.
 
 3. Open or refresh DSH, then choose **AEB Memory** in the sidebar. If Python is not found, set an absolute interpreter path in the plugin config:
