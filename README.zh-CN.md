@@ -22,7 +22,7 @@
 
 要求：**DeepSeek Harness Desktop `0.4.0-rc.1`**（Windows 上验证）。完整经验绑定还需要 Python 3.11+ 与 `jsonschema`；日常记忆不依赖 Python。
 
-1. 使用本地交付的 `dsh-plugin-aeb-0.7.0.tgz`，也可从源码打包。
+1. 使用最新release里的 `dsh-plugin-aeb-0.7.0.tgz`，也可从源码打包。
 2. 在 DSH Desktop 的「插件 → 添加插件」中填写本地 `.tgz` 的绝对路径，或选择解压后的插件目录。此版本 Desktop 由 Electron 管理，独立 CLI 不能修改 `desktop` profile。
 
 3. 打开或刷新 DSH，在左侧栏进入 **AEB 记忆**。Python 找不到时，在插件配置里填写绝对路径：
