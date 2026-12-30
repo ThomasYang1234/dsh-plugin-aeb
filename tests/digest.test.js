@@ -280,3 +280,209 @@ test('Experience digest only proposes grounded candidates, deduplicates and resp
     await rm(dir, { recursive: true, force: true, maxRetries: 5 })
   }
 })
+
+const bank = 'b'.repeat(12)
+const at = 1_700_000_000_000
+const lesson = { text: 'Check the config before retrying.', kind: 'workflow', evidence: 'A missing file stopped the test.' }
+const scripted = (memories, finish = 'stop') => async function * () {
+  yield { type: 'text-delta', text: JSON.stringify({ memories }) }
+  yield { type: 'finish', reason: { kind: finish } }
+}
+
+async function setupDigest(t, stream = scripted([lesson])) {
+  const cwd = await mkdtemp(join(tmpdir(), 'aeb-receipt-'))
+  const file = join(cwd, 'digest.json')
+  const memory = new MemoryService({ file: join(cwd, 'memory.json'), workspace: cwd })
+  const llm = { stream }
+  const warnings = []
+  const digest = new ExperienceDigest({
+    file, memory, llm, now: () => at, logger: { warn: msg => warnings.push(msg) },
+    config: { autoSummarizeMaxCalls: 10, autoSummarizeMaxChars: 5000, autoSummarizeMaxTokens: 700 },
+  })
+  t.after(async () => {
+    await digest.dispose()
+    await memory.queue
+    await rm(cwd, { recursive: true, force: true, maxRetries: 3 })
+  })
+  const run = (turn, options) => digest.run({
+    bankId: bank, cwd, sessionAlias: 'abc12345', session: { readEvents: completedTask },
+    turn, startSeq: 1, endSeq: 10, provider: 'offline', model: 'script', ...options,
+  })
+  const view = () => digest.budget.view(bank, { now: at, limit: 10 })
+  return { digest, file, memory, llm, warnings, run, view }
+}
+
+test('Legacy v1 reservations survive reload, limit changes and exact rolling expiry', async t => {
+  const { file } = await setupDigest(t)
+  const entry = { calls: [at, at + 30, at + 60], seen: ['abc12345:1', 'abc12345:2', 'abc12345:3'] }
+  await writeFile(file, JSON.stringify({ version: 1, banks: { [bank]: entry } }))
+  const ledger = new DigestBudget({ file })
+  const snapshot = await ledger.view(bank, { limit: 2, now: at + 100 })
+  assert.deepEqual(snapshot, { limit: 2, used: 3, availableAt: at + 30 + DIGEST_WINDOW_MS, error: null, last: null })
+  assert.equal((await ledger.view(bank, { now: snapshot.availableAt, limit: 2 })).used, 1)
+  assert.equal((await ledger.view(bank, { now: snapshot.availableAt, limit: 2 })).availableAt, null)
+  assert.equal((await ledger.claim(bank, 'abc12345:1', { now: at + 100 })).reason, 'duplicate')
+})
+
+test('Malformed bank entries never reset the budget, even if the JSON parses', async t => {
+  const { file } = await setupDigest(t)
+  for (const entry of [{ calls: [], seen: null }, { calls: ['1'], seen: ['a:1'] }, { calls: [at], seen: [] }, {}]) {
+    const raw = JSON.stringify({ version: 1, banks: { [bank]: entry } })
+    await writeFile(file, raw)
+    const ledger = new DigestBudget({ file })
+    assert.equal((await ledger.view(bank)).used, null)
+    assert.equal((await ledger.claim(bank, 'abc12345:2')).reason, 'unreadable')
+    assert.equal(await readFile(file, 'utf8'), raw)
+  }
+})
+
+test('Pre-dispatch skips and read errors have safe reasons and spend nothing', async t => {
+  const { run, view, file } = await setupDigest(t)
+  for (const [index, [options, reason]] of [
+    [{ endReason: 'aborted' }, 'not_completed'],
+    [{ model: '' }, 'model_unavailable'],
+    [{ session: { readEvents: () => [] } }, 'insufficient_evidence'],
+    [{ signal: AbortSignal.abort() }, 'cancelled'],
+    [{ session: { readEvents() { throw new Error('PRIVATE_MESSAGE') } } }, 'turn_read'],
+  ].entries()) {
+    assert.equal((await run(index + 1, options)).reason, reason)
+    const { last, used } = await view()
+    assert.equal(last.reason, reason)
+    assert.equal(last.reserved, false)
+    assert.equal(used, 0)
+  }
+  assert.doesNotMatch(await readFile(file, 'utf8'), /PRIVATE_MESSAGE|Fix the failing test/)
+})
+
+test('Malformed, invalid, empty, truncated and duplicate outcomes are distinct', async t => {
+  const { llm, run, view, memory } = await setupDigest(t)
+  const invalid = { ...lesson, evidence: { reason: 'not text' } }
+  const unusual = { ...lesson, tags: [{ toString: null }] }
+  assert.deepEqual(parseDigestCandidates(JSON.stringify({ memories: [invalid, unusual] })), [
+    { ...lesson, scope: 'workspace', tags: [] },
+  ])
+  for (const [i, [stream, status, reason]] of [
+    [scripted([invalid]), 'failed', 'invalid_candidates'],
+    [scripted(null), 'failed', 'invalid_response'],
+    [scripted([]), 'completed', 'empty'],
+    [scripted([lesson], 'max-tokens'), 'failed', 'output_limit'],
+    [scripted([lesson]), 'completed', null],
+    [scripted([lesson]), 'completed', 'duplicates'],
+  ].entries()) {
+    llm.stream = stream
+    await run(i + 1)
+    const { used, last } = await view()
+    assert.deepEqual([used, last.status, last.reason, last.reserved], [i + 1, status, reason, true])
+  }
+  assert.equal((await memory.view()).counts.candidate, 1)
+  assert.equal((await memory.view()).counts.active, 0)
+})
+
+test('A provider error cannot leak its message or code into logs, receipts or future loads', async t => {
+  const { file, warnings, run, view } = await setupDigest(t, async function * () {
+    yield { type: 'usage', usage: { inputTokens: 21, outputTokens: -1, trace: 'PRIVATE_TRACE' } }
+    throw Object.assign(new Error('PRIVATE_MESSAGE'), { code: 'PRIVATE_CODE' })
+  })
+  await run(1, { model: 'unsafe?query=PRIVATE_ROUTE' })
+  const { last } = await view()
+  assert.deepEqual([last.reason, last.model, last.inputTokens, last.outputTokens], ['model_error', null, 21, null])
+  assert.doesNotMatch(JSON.stringify(warnings) + await readFile(file, 'utf8'), /PRIVATE|Fix the failing test/)
+  const ledger = new DigestBudget({ file })
+  assert.deepEqual((await ledger.view(bank, { now: at })).last, last)
+  assert.equal((await run(1)).reason, 'duplicate')
+  assert.equal((await view()).used, 1)
+})
+
+test('An interrupted reservation survives a restart and late output cannot overwrite a newer turn', async t => {
+  const started = Promise.withResolvers()
+  const blocked = Promise.withResolvers()
+  const { file, llm, run, view, memory } = await setupDigest(t, async function * () {
+    started.resolve()
+    await blocked.promise
+    yield * scripted([lesson])()
+  })
+  const pending = run(1)
+  await started.promise
+  assert.equal((await view()).last.status, 'running')
+  const restored = new DigestBudget({ file })
+  assert.equal((await restored.view(bank, { now: at })).last.reason, 'interrupted')
+  assert.equal((await restored.claim(bank, 'abc12345:1', { now: at })).reason, 'duplicate')
+  llm.stream = scripted([lesson])
+  assert.equal((await run(2)).saved, 1)
+  blocked.resolve()
+  assert.equal((await pending).reason, 'duplicates')
+  assert.equal((await view()).last.turn, 2)
+  assert.equal((await view()).last.saved, 1)
+  assert.equal((await memory.view()).counts.candidate, 1)
+})
+
+test('Cancellation settles even for a noncooperative adapter, and never saves a late proposal', async t => {
+  const controller = new AbortController()
+  const release = Promise.withResolvers()
+  const { run, view, memory } = await setupDigest(t, async function * () {
+    controller.abort()
+    await release.promise
+    yield * scripted([lesson])()
+  })
+  const result = await run(1, { signal: controller.signal })
+  release.resolve()
+  assert.equal(result.reason, 'cancelled')
+  assert.equal((await view()).used, 1)
+  assert.equal((await memory.view()).counts.candidate, 0)
+})
+
+test('Reservation failure blocks dispatch, and receipt write failure preserves the paid reservation', async t => {
+  const { digest, run, view, memory } = await setupDigest(t)
+  const save = digest.budget.save.bind(digest.budget)
+  digest.budget.save = async () => { throw new Error('disk full') }
+  assert.equal((await run(1)).reason, 'ledger_write')
+  assert.equal((await view()).used, 0)
+  assert.equal((await view()).error, 'ledger_write')
+  assert.equal((await memory.view()).counts.candidate, 0)
+  digest.budget.save = async (...args) => {
+    await save(...args)
+    digest.budget.save = async () => { throw new Error('disk full') }
+  }
+  assert.equal((await run(2)).saved, 1)
+  assert.equal((await view()).last.saved, 1)
+  assert.equal((await view()).used, 1)
+  assert.equal((await view()).error, 'ledger_write')
+})
+
+test('Partial saves report the real count and never activate the accepted item', async t => {
+  const { run, view, memory } = await setupDigest(t, scripted([lesson, { ...lesson, text: 'Second item.' }]))
+  const perform = memory.perform.bind(memory)
+  memory.perform = (actor, input) => {
+    if (input.text === 'Second item.') throw Object.assign(new Error(), { code: 'MEMORY_LIMIT' })
+    return perform(actor, input)
+  }
+  await run(1)
+  const { last } = await view()
+  assert.deepEqual([last.status, last.reason, last.proposed, last.saved], ['failed', 'memory_full', 2, 1])
+  assert.equal((await memory.view()).counts.active, 0)
+})
+
+test('Quoted JSON fields are redacted before sending tool arguments', () => {
+  const events = completedTask()
+  events[4].data.arguments = { password: 'dummy "quoted" example', api_key: 'dummy value', safe: 'ok' }
+  const transcript = buildDigestTranscript(events)
+  assert.doesNotMatch(transcript.text, /dummy|quoted/)
+  assert.match(transcript.text, /"safe":"ok"/)
+})
+
+test('The 60 second deadline aborts a stalled call and consumes exactly one reservation', async t => {
+  const deadline = new AbortController()
+  t.mock.method(AbortSignal, 'timeout', ms => {
+    assert.equal(ms, 60_000)
+    return deadline.signal
+  })
+  const { run, view, memory } = await setupDigest(t, async function * ({ signal }) {
+    deadline.abort()
+    assert.equal(signal.aborted, true)
+    yield { type: 'finish', reason: { kind: 'aborted' } }
+  })
+  const { status, reason } = await run(1)
+  assert.deepEqual([status, reason], ['failed', 'timeout'])
+  assert.equal((await view()).used, 1)
+  assert.equal((await memory.view()).counts.candidate, 0)
+})

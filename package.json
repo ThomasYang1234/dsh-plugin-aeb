@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-aeb",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "AEB Memory Studio: user-governed daily memory and Adaptive Experience Binding for DeepSeek Harness Desktop",
   "type": "module",
   "main": "./src/index.js",

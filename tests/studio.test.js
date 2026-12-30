@@ -316,7 +316,7 @@ test('Studio HTTP memory actions share the service, scope data and support undo/
 
 test('Manifest advertises a DSH client half and every declared resource exists', async () => {
   const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
-  assert.equal(manifest.version, '0.6.0')
+  assert.equal(manifest.version, '0.7.0')
   assert.equal(manifest.exports['./client'], './src/client.js')
   assert.ok(manifest.files.includes('src'))
   assert.ok(manifest.files.includes('locale/*.json'))
@@ -333,5 +333,102 @@ test('Manifest advertises a DSH client half and every declared resource exists',
   assert.doesNotMatch(client, /document\.body|innerHTML/)
   for (const file of ['icon.svg', 'locale/en.json', 'locale/zh.json', 'cordis.patch.yml']) {
     assert.ok((await readFile(join(root, file))).byteLength > 0, file)
+  }
+})
+
+test('The overview exposes only the current workspace digest, independent of the selected Binder bank', async () => {
+  await withTempHome(async ({ paths, scratch }) => {
+    const studio = createStudio({ config: config({ autoSummarizeMaxCalls: 1 }), paths, live: new Map() })
+    const http = createServer(studio.handle)
+    await new Promise(resolve => http.listen(0, '127.0.0.1', resolve))
+    try {
+      const { bankId } = await studio.ensureDemo()
+      const url = 'http://127.0.0.1:' + http.address().port + '/aeb-api/overview?bank=' + bankId
+      const get = async () => (await fetch(url)).json()
+      studio.memory.setCurrentWorkspace(join(scratch, 'a'))
+      const before = await get()
+      assert.equal(before.selected.id, bankId)
+      assert.notEqual(before.memoryBankId, bankId)
+      assert.equal(before.memoryDigest.last, null)
+      const id = before.memoryBankId
+      const ticket = studio.digestBudget.begin(id)
+      await studio.digestBudget.claim(id, 'abc12345:1')
+      await studio.digestBudget.finish(id, ticket, { status: 'completed', at: Date.now(), saved: 1,
+        session: 'abc12345', turn: 1, reserved: true, provider: 'offline', model: 'script', raw: 'HIDDEN' })
+      const data = await get()
+      assert.equal(data.memoryDigest.used, 1)
+      assert.equal(data.memoryDigest.limit, 1)
+      assert.ok(data.memoryDigest.availableAt > Date.now())
+      assert.equal(data.memoryDigest.last.saved, 1)
+      assert.equal(data.memoryAutoSummarize, false, 'A stored receipt must not enable auto-summary')
+      assert.doesNotMatch(JSON.stringify(data.memoryDigest), /HIDDEN|seen|calls/)
+      studio.memory.setCurrentWorkspace(join(scratch, 'b'))
+      const other = await get()
+      assert.equal(other.memoryDigest.last, null)
+      assert.equal(other.memoryDigest.used, 0)
+    } finally {
+      await new Promise(resolve => http.close(resolve))
+      await studio.dispose()
+    }
+  })
+})
+
+test('The client loads both dictionaries and renders matching digest and provenance fields', async () => {
+  const { runInNewContext } = await import('node:vm')
+  const dictionaries = {}
+  const slots = {}
+  // Run the actual client entry with a minimal slot host. Render only static digest components.
+  const h = (type, props, ...children) => ({ type, props: props || {}, children })
+  const react = { createElement: h, useEffect() {}, useCallback: f => f, useMemo: f => f(),
+    useState: value => [value, () => {}], useRef: current => ({ current }) }
+  const loader = { load({ factory }) {
+    factory(() => react).apply({
+      effect: fn => fn(), locale: { register: (_, locale, dict) => { dictionaries[locale] = dict }, bind: () => key => key },
+      slots: { inject: (_, fn) => fn(), register: ({ name }, component) => { slots[name] = component } },
+    })
+  } }
+  runInNewContext(await readFile(join(root, 'src/client.js'), 'utf8'), { window: { __ModuleLoader__: loader } })
+  assert.ok(slots.main)
+  assert.ok(slots['sidebar.panellist'])
+  assert.deepEqual(Object.keys(dictionaries.en).sort(), Object.keys(dictionaries.zh).sort())
+  const params = text => (text.match(/\{\w+\}/g) || []).sort()
+  for (const key of Object.keys(dictionaries.en)) {
+    assert.deepEqual(params(dictionaries.en[key]), params(dictionaries.zh[key]), key)
+  }
+  const collect = value => {
+    if (Array.isArray(value)) return value.map(collect).join(' ')
+    if (typeof value === 'function') return ''
+    if (value == null || typeof value === 'boolean') return ''
+    if (typeof value !== 'object') return String(value)
+    if (typeof value.type === 'function') {
+      if (!['MemoryWorkspace', 'AutoDigestCard', 'DigestReceipt', 'DigestFields', 'CandidateCard', 'DigestSource']
+        .includes(value.type.name)) return ''
+      return collect(value.type(value.props))
+    }
+    return collect(value.children)
+  }
+  const source = { via: 'digest', session: '1234abcd', turn: 4,
+    digest: { provider: 'offline', model: 'script', transcriptHash: 'a'.repeat(24) } }
+  const data = { memoryBankId: 'c'.repeat(12), memoryAutoSummarize: false, memory: { records: [
+    { id: 'x', status: 'candidate', text: 'Review', kind: 'fact', source, evidence: 'Observed' },
+    { id: 'y', status: 'candidate', text: 'Legacy', kind: 'fact', source: { via: 'digest' } },
+  ] }, memoryDigest: { used: 1, limit: 3, last: {
+    at: Date.now(), status: 'failed', reserved: true, reason: 'invalid_response', turn: 4,
+    session: '1234abcd', provider: 'offline', model: 'script', proposed: 0, saved: 0, inputTokens: 42, outputTokens: 17,
+  } } }
+  for (const dict of [dictionaries.en, dictionaries.zh]) {
+    let first = true
+    react.useState = value => [first ? (first = false, data) : value, () => {}]
+    const t = (key, args) => {
+      assert.ok(dict[key], key)
+      return dict[key].replace(/\{(\w+)\}/g, (_, k) => args[k])
+    }
+    // Hooks are captured in factory(), so mount a fresh instance for each locale.
+    runInNewContext(await readFile(join(root, 'src/client.js'), 'utf8'), { window: { __ModuleLoader__: loader } })
+    const output = collect(slots.main({ t }))
+    for (const text of ['1234abcd', 'a'.repeat(24), '1 / 3', '42 / 17', 'offline', 'script',
+      dict['memory.digest.reason.invalid_response'], dict['memory.digest.trust'], dict['memory.digest.unavailable']]) {
+      assert.ok(output.includes(text), text)
+    }
   }
 })

@@ -25,10 +25,11 @@ class ScriptedAdapter extends LlmAdapter {
   requests = []
   digestRequests = []
 
-  constructor(shell, digestReply = null) {
+  constructor(shell, digestReply = null, shortTurn = false) {
     super()
     this.shell = shell
     this.digestReply = digestReply
+    this.shortTurn = shortTurn
   }
 
   startTurn(turn) {
@@ -43,12 +44,13 @@ class ScriptedAdapter extends LlmAdapter {
       yield { type: 'block-start', index: 0, blockType: 'text' }
       yield { type: 'text-delta', index: 0, text: this.digestReply }
       yield { type: 'block-end', index: 0, block: { type: 'text', text: this.digestReply } }
+      yield { type: 'usage', usage: { inputTokens: 354, outputTokens: 92 } }
       yield { type: 'finish', reason: { kind: 'stop' } }
       return
     }
     const step = this.requests.push(request)
     assert.ok(step <= 4, 'Unexpected model request after the final reply')
-    if (step <= 3) {
+    if (step <= 3 && !this.shortTurn) {
       const id = this.turn + '-retry-' + step
       const name = this.shell
       const args = JSON.stringify({ command, description: 'Run the project test suite' })
@@ -85,7 +87,7 @@ async function runScenario(options = {}) {
 
 async function runTurns(scratch, memory, {
   turns = 1, learning = 'off', shell = 'bash', progressSignal = false, withMemory = false,
-  pauseLearning = false, autoSummarize = false, digestReply = null,
+  pauseLearning = false, autoSummarize = false, digestReply = null, shortTurn = false,
 }) {
   const ctx = new Context()
   let handle
@@ -112,7 +114,7 @@ async function runTurns(scratch, memory, {
       const mod = await load('dsh-' + service)
       await ctx.plugin(mod.default ?? mod)
     }
-    const adapter = new ScriptedAdapter(shell, digestReply)
+    const adapter = new ScriptedAdapter(shell, digestReply, shortTurn)
     ctx.llm.registerAdapter(['offline'], adapter)
     const dispatched = []
     ctx.tools.register({
@@ -186,6 +188,12 @@ async function runTurns(scratch, memory, {
       const records = type => events.filter(event => event.type === type).map(event => event.data)
       assert.deepEqual(records('turn/end').map(end => end.reason), [{ kind: 'completed' }])
       const replies = records('assistant/message').map(entry => entry.message.content)
+      if (shortTurn) {
+        assert.equal(replies.length, 1)
+        assert.equal(replies[0][0].text, conclusion)
+        assert.equal(dispatched.length, 0)
+        continue
+      }
       assert.deepEqual(replies.map(blocks => blocks.filter(b => b.type === 'tool-call').length), [1, 1, 1, 0])
       assert.equal(replies.at(-1)[0].text, conclusion)
       assert.equal(adapter.requests.length, 4)
@@ -198,27 +206,29 @@ async function runTurns(scratch, memory, {
       assert.deepEqual(dispatched.slice(before), ids.slice(0, veto ? 2 : 3).map(id => [id, command]))
       counts.push(dispatched.length - before)
     }
-    if (!pauseLearning) {
+    if (!pauseLearning && !shortTurn) {
       const denial = adapter.requests[3].messages.findLast(m => m.role === 'tool')
       assert.ok(denial?.isError, 'The model must see the denied call as a failed tool result')
       assert.match(denial.content.map(b => b.text).join(' '), /AEB ENFORCE/)
     }
     if (autoSummarize) {
-      const memoryFile = join(process.env.DSH_HOME, 'aeb-memory', 'memory.json')
-      let saved = false
+      const ledgerFile = studioPaths().digest
+      let finished = false
       for (let attempt = 0; attempt < 500; attempt++) {
         try {
-          const state = JSON.parse(await readFile(memoryFile, 'utf8'))
-          if (state.memories?.some(memory => memory.source?.via === 'digest')) {
-            saved = true
+          const ledger = JSON.parse(await readFile(ledgerFile, 'utf8'))
+          const last = ledger.banks[bankIdFor(memory)]?.last
+          if (last?.turn === turns && last.status !== 'running') {
+            finished = true
             break
           }
-        } catch { /* The background digest may not have written its first candidate yet. */ }
+        } catch { /* Wait for the first atomic ledger write. */ }
         await new Promise(resolve => setTimeout(resolve, 20))
       }
-      assert.equal(saved, true, 'The opt-in digest should save a candidate before teardown')
+      assert.equal(finished, true, 'The opt-in digest should settle before teardown')
     } else {
       assert.equal(adapter.digestRequests.length, 0, 'Auto-summary must not make a model call unless enabled for the bank')
+      await assert.rejects(readFile(studioPaths().digest), { code: 'ENOENT' })
     }
     return { counts, requests: adapter.requests, digestRequests: adapter.digestRequests }
   } finally {
@@ -316,4 +326,40 @@ test('Opt-in post-turn digest uses the real session model and only saves reviewa
   assert.equal(ledgers.length, 1)
   assert.equal(ledgers[0].calls.length, 1)
   assert.deepEqual(ledgers[0].seen, [candidate.source.session + ':1'])
+  const { last } = ledgers[0]
+  assert.equal(last.session, candidate.source.session)
+  assert.equal(last.turn, 1)
+  assert.equal(last.status, 'completed')
+  assert.equal(last.saved, 1)
+  assert.equal(last.proposed, 1)
+  assert.equal(last.reserved, true)
+  assert.deepEqual([last.provider, last.model, last.inputTokens, last.outputTokens], ['offline', 'script', 354, 92])
+  assert.doesNotMatch(JSON.stringify(digestBudget), /pytest|AEB ENFORCE|Run the test suite|aeb-integration|hypothesis/)
+})
+
+test('An enabled short DSH turn records a free skip without a model request', { timeout: 60_000 }, async () => {
+  const { digestRequests, memoryState, digestBudget } = await runScenario({ autoSummarize: true, shortTurn: true })
+  assert.equal(digestRequests.length, 0)
+  const [ledger] = Object.values(digestBudget.banks)
+  assert.deepEqual(ledger.calls, [])
+  assert.deepEqual(ledger.seen, [])
+  assert.equal(ledger.last.status, 'skipped')
+  assert.equal(ledger.last.reason, 'insufficient_evidence')
+  assert.equal(ledger.last.reserved, false)
+  assert.equal(memoryState.memories.length, 0)
+})
+
+test('Invalid DSH digest JSON consumes one call but leaves no memory or raw reply', { timeout: 60_000 }, async () => {
+  const { digestRequests, memoryState, digestBudget } = await runScenario({
+    autoSummarize: true, digestReply: 'INVALID_REPLY_DO_NOT_STORE',
+  })
+  assert.equal(digestRequests.length, 1)
+  const [ledger] = Object.values(digestBudget.banks)
+  assert.equal(ledger.calls.length, 1)
+  assert.equal(ledger.last.status, 'failed')
+  assert.equal(ledger.last.reason, 'invalid_response')
+  assert.equal(ledger.last.saved, 0)
+  assert.equal(ledger.last.reserved, true)
+  assert.equal(memoryState.memories.length, 0)
+  assert.doesNotMatch(JSON.stringify([memoryState, digestBudget]), /INVALID_REPLY|pytest|Run the test suite/)
 })

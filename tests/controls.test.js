@@ -33,6 +33,20 @@ test('Per-bank learning pause persists, is isolated and serializes updates', asy
   }
 })
 
+test('An invalid bank choice cannot fall back to a paid plugin default', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'aeb-controls-test-'))
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }))
+  const file = join(dir, 'controls.json')
+  const bank = 'abcdef123456'
+  const raw = JSON.stringify({ version: 1, learningPaused: {}, autoSummarize: { [bank]: 'false' } })
+  await writeFile(file, raw)
+  const controls = new LearningControls({ file })
+  assert.equal(await controls.autoSummarize(bank, true), false)
+  assert.equal(await controls.paused(bank), true)
+  await assert.rejects(controls.setAutoSummarize(bank, true), /AEB_CONTROLS_UNREADABLE/)
+  assert.equal(await readFile(file, 'utf8'), raw)
+})
+
 test('Per-bank auto-summary persists, uses its plugin fallback and serializes with learning controls', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'aeb-controls-test-'))
   const file = join(dir, 'studio', 'controls.json')

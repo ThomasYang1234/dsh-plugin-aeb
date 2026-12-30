@@ -4,7 +4,7 @@
 
 一个增强用户日常使用体验的 agent 经验管理的 **DeepSeek Harness Desktop** 插件。这一插件基于我们的研究工作 **Adaptive Experience Binding (AEB)** [ICLR 2027](https://arxiv.org/abs/2612.33228)（[原文代码仓库](https://github.com/ThomasYang1234/AEB)）开发设计，但做了很多更实际的调整和优化。
 
-当前版本 **0.6.0**，已在 DSH Desktop `0.4.0-rc.1` 验证。DSH 仍处于快速迭代期，0.x 版本的插件接口可能变化。
+当前版本 **0.7.0**，已在 DSH Desktop `0.4.0-rc.1` 验证。DSH 仍处于快速迭代期，0.x 版本的插件接口可能变化。
 
 ## 它能做什么
 
@@ -13,6 +13,7 @@
 - **可信的捕获**：你说「记住：这个仓库用 pnpm test」时，助手可保存一条生效记忆。助手自行推断或自行尝试写入的内容只会成为**待确认候选**，不进入上下文，直到你在 UI 中确认启用。批准、忽略和撤销仅限用户操作。
 - **启用前可修改**：接近正确但措辞不准的候选，可以直接点「编辑」修正文案、类型、范围、标签和提议依据。保存后它仍然是待确认候选，只有你点确认启用时才会进入上下文。
 - **可选自动经验总结**：可为当前库开启「自动总结经验」。满足条件的任务正常完成后，由当轮会话模型额外做一次无工具调用，提炼最多 3 条可复用经验。所有结果都只是**带证据和来源记录的待确认候选**，不会自动启用或固定；默认关闭，并带滚动 24 小时调用上限。模型跟随当轮会话的 provider/model，可能产生额外费用。
+- **核对摘要与依据**：按库查看最近一轮的结果、跳过或失败原因、有效提议与已存候选数、模型和滚动调用预算。在候选上展开「查看摘要来源」核对会话别名、轮次和转录哈希。
 - **AEB 经验绑定（原版能力）**：保留上游 Python Binder。在重复失败的前台 `bash` / `pwsh` 调用上支持 `NOOP` / `ADVISE` / `ENFORCE` / `DOWNGRADE` / `RELEASE`；默认 `retry` 学习只做本地提取，不调用额外模型。
 - **可治理的自动学习**：经验绑定页可按经验库「暂停自动学习 / 恢复自动学习」。暂停只冻结后续快照更新，已有经验仍会参与绑定，更改从下一轮开始生效。
 - **原生 App**：左侧栏「AEB 记忆」打开全页工作台，含「日常记忆」与「经验绑定」两个视图；支持中英双语、明暗主题。无 iframe、无远程前端资源、无额外应用。
@@ -21,12 +22,8 @@
 
 要求：**DeepSeek Harness Desktop `0.4.0-rc.1`**（Windows 上验证）。完整经验绑定还需要 Python 3.11+ 与 `jsonschema`；日常记忆不依赖 Python。
 
-1. 从本仓库的 **Releases** 下载 `dsh-plugin-aeb-0.6.0.tgz`（或自行构建，见下）。
-2. 在 DSH 的「插件」页面把该 `.tgz` 作为本地插件添加。也可以使用 CLI：
-
-   ```powershell
-   dsh plugin --profile desktop add .\dsh-plugin-aeb-0.6.0.tgz
-   ```
+1. 使用本地交付的 `dsh-plugin-aeb-0.7.0.tgz`，也可从源码打包。
+2. 在 DSH Desktop 的「插件 → 添加插件」中填写本地 `.tgz` 的绝对路径，或选择解压后的插件目录。此版本 Desktop 由 Electron 管理，独立 CLI 不能修改 `desktop` profile。
 
 3. 打开或刷新 DSH，在左侧栏进入 **AEB 记忆**。Python 找不到时，在插件配置里填写绝对路径：
 
@@ -43,11 +40,9 @@ python -m pip install -r requirements.txt
 ## 从源码构建
 
 ```powershell
-git clone <your-repository-url>
+git clone https://github.com/ThomasYang1234/dsh-plugin-aeb.git
 cd dsh-plugin-aeb
-npm install --ignore-scripts
 npm pack
-dsh plugin --profile desktop add .\dsh-plugin-aeb-0.6.0.tgz
 ```
 
 只运行测试而不安装插件也可以：`npm test`。真实 DSH 集成测试需要本机安装的 DSH，说明见 [完整指南](GUIDE.md)。
@@ -89,20 +84,22 @@ dsh plugin --profile desktop add .\dsh-plugin-aeb-0.6.0.tgz
 自动总结**默认关闭**。在「日常记忆」右侧 **自动总结经验** 卡片中开启或关闭；按库保存的选择写入 `$DSH_HOME/aeb/.studio/controls.json`，卡片会显示当前状态和生效的限额。调用使用 DSH 当轮会话所选的 provider/model 与凭据，不另外设置 API Key 或摘要模型；想换模型，就切换 DSH 会话模型。它与 `learning: deepseek` 及 Python Binder 相互独立。
 
 - **何时运行**：只在该轮持久化 `turn/end` 的原因为 `completed`，且至少有 2 次工具调用、1 条直接用户消息和可见的助手文本时。
-- **读取什么**：该轮的直接用户可见消息、助手可见文本、工具调用名称/参数和工具结果。运行上下文与 AEB 提醒包、系统注入/合成的用户消息、隐藏推理和系统提示词均不纳入。轨迹先按 `autoSummarizeMaxChars`（默认 12,000 字符）截短，再用模式规则隐藏常见密钥并转义尖括号，然后放入明确标注为不可信数据的块中。
+- **读取什么**：该轮的直接用户可见消息、助手可见文本、工具调用名称/参数和工具结果。运行上下文与 AEB 提醒包、系统注入/合成的用户消息、隐藏推理和系统提示词均不纳入。轨迹先用模式规则隐藏常见密钥并转义尖括号，再按 `autoSummarizeMaxChars`（默认 12,000 字符）截短，然后放入明确标注为不可信数据的块中。
 - **什么会离开 DSH**：经过上述处理的轨迹，以及最多 30 条已有生效/候选记忆（kind 与截短的文本，用于避免重复），会发送给当前模型提供方，进行额外一次无工具调用的请求，输出上限为 `autoSummarizeMaxTokens`（默认 700），固定 60 秒超时。原始转录不会复制进记忆文件或摘要预算账本。模式脱敏不是完整 DLP，工具输出仍可能含敏感内容。
 - **能保存什么**：模型必须正常结束，并直接返回 JSON（或放在 JSON 代码块内）。插件最多接受 3 条有效经验，每条不超过 600 字符、最多 5 个标签、证据为 1–240 字符；缺失或空证据直接拒绝，范围强制为 `workspace`。与当前生效或候选记忆规范化后完全相同的文本会被跳过。
 - **来源记录**：保存的候选带 `source.via: "digest"`、会话哈希别名与轮次，并在 `source.digest` 保存轮次、转录哈希、provider 与 model。`evidence` 是模型生成的理由，不是独立核验的事实。UI 会显示 **自动总结** 标记；候选仍必须由你明确确认启用，自动总结代码不调用批准、固定或召回操作。
+- **怎么看结果**：开启时记录每库最近一次检查。已完成但没有候选时，区分模型返回空列表和全部重复；格式错误、证据均无效、超时、输出截断或写入失败会说明原因。卡片显示过去 24 小时已占次数与上限，用尽时显示下次可用时间。请求已预占时显示提供方与模型，有用量数据时显示输入和输出 token。没有费用估算。关闭后保留历史结果，不再记录新回合。
+- **如何核对**：在候选或批准后的记忆上展开「查看摘要来源」，对照会话别名、轮次、模型和 24 位转录哈希。哈希仅指向脱敏、限长后的轨迹，不证明结论正确。编辑后仍保留初始来源。候选确认前不自动召回，开启摘要时可能作为去重参考发给模型。
 - **预算与失败**：请求发出前先在 `$DSH_HOME/aeb-memory/digest.json` 预占一次调用。失败也会消耗这次预占；同一会话同一轮最多尝试一次；每个库滚动 24 小时默认最多 3 次（`autoSummarizeMaxCalls`）。账本损坏时会停止自动总结，需修复并重载。控制文件损坏时自动总结也按关闭处理。
 
 ## 测试与现状
 
 ```powershell
 npm test             # Python AEB 回归 + Node 测试
-npm run test:harness # 需要已安装的 DSH，使用内存模型替身
+npm run test:harness # 已安装 npm 开发依赖时可用，模型为离线替身
 ```
 
-0.6.0 当前通过：20 项 Python 回归、30 项 Node 测试、6 项 DSH `0.4.0-rc.1` AgentLoop 离线集成。测试覆盖 0.4 的 `ctx.agents` API 与 `workingDirectory` 服务、AEB 绑定与学习、按工作目录隔离的记忆召回、候选启用前编辑、摘要轨迹脱敏与字符预算、严格输出解析、持久预算与去重，以及在真实 AgentLoop 中通过持久控制开启自动总结、只保存候选。Desktop App 已实测中文/英文、深色/浅色、新增/固定/编辑/遗忘/撤销、自动上下文召回、暂停/恢复带入、暂停/恢复自动学习，以及自动总结开关的状态与持久化。真实 DeepSeek API 调用（包括自动总结与 `deepseek` 语义学习）与论文基准未作为本仓库 CI 的一部分。
+0.7.0 通过 **74 项**测试，含 20 项 Python、46 项 Node 和 8 项真实 DSH 0.4.0-rc.1 AgentLoop 离线集成。覆盖 Binder、作用域与审批、旧账本与损坏保护、并发去重、限额和超时、摘要状态、双语客户端与来源。独立 Desktop 测试环境实测中文深色界面中的预算、用量和来源展开。英文渲染通过组件测试。安装目录下执行集成的命令见 [GUIDE 第 5 节](GUIDE.md#5-验证与复现)。本轮没有调用真实付费模型或运行论文基准。
 
 ## 边界
 
@@ -119,4 +116,4 @@ npm run test:harness # 需要已安装的 DSH，使用内存模型替身
 
 ---
 
-**English:** AEB Memory Studio is a local-first DeepSeek Harness Desktop plugin. It turns the paper's AEB idea into a native app for user-governed daily memory and evidence-backed experience binding. Active memories are recalled automatically into a bounded dynamic context; assistant-authored memories stay pending until you approve them, and you can edit candidates before enabling them or pause recall per memory. An opt-in post-turn digest can ask the session model for reusable lessons, but it only creates evidence-bearing candidates and is off by default. The binding view shows real delivery/enforcement receipts and lets you pause/resume automatic learning per bank without disabling existing experience. See [GUIDE.md](GUIDE.md) for the complete guide. Tested with DSH Desktop `0.4.0-rc.1`.
+**English:** AEB Memory Studio is a local-first DeepSeek Harness Desktop plugin. It turns the paper's AEB idea into a native app for user-governed daily memory and evidence-backed experience binding. Active memories are recalled automatically into a bounded dynamic context; assistant-authored memories stay pending until you approve them, and you can edit candidates before enabling them or pause recall per memory. An opt-in post-turn digest can ask the session model for reusable lessons, but it only creates evidence-bearing candidates and is off by default. The latest digest result, rolling usage and candidate sources are visible in Daily memory. The binding view shows real delivery/enforcement receipts and lets you pause/resume automatic learning per bank without disabling existing experience. See [GUIDE.md](GUIDE.md) for the complete guide. Tested with DSH Desktop `0.4.0-rc.1`.

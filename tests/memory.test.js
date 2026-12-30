@@ -324,3 +324,47 @@ test('Workbench view and counters are current-project plus global, and edits nev
     assert.equal(view.counts.globalActive, 0)
   })
 })
+
+test('Digest checks all visible memories and serializes duplicate proposals across turns', async () => {
+  await withService(async ({ service, cwdA, cwdB }) => {
+    const older = await service.perform(ui, { action: 'remember', text: 'Do not repeat this.', scope: 'global' })
+    const actor = { ...agent, via: 'digest', workspace: cwdA }
+    // Populate the other workspace first in the most-recent-first list.
+    service.find(older.record.id).updatedAt = '2000-01-01'
+    for (let i = 0; i < 85; i++) {
+      service.state.memories.push({ id: 'other-' + i, workspace: cwdB, status: 'active', scope: 'workspace',
+        kind: 'fact', text: 'Other project ' + i, updatedAt: '2025-01-01' })
+    }
+    const context = await service.digestContext(cwdA)
+    assert.deepEqual(context.map(item => item.text), ['Do not repeat this.'])
+    assert.deepEqual(await service.perform(actor, { action: 'propose', text: 'Do   NOT repeat this.' }), { duplicate: true })
+    const results = await Promise.all([1, 2].map(turn =>
+      service.perform({ ...actor, turn }, { action: 'propose', text: 'Other project 1' })))
+    assert.equal(results.filter(result => result.duplicate).length, 1)
+    assert.equal((await service.view()).counts.candidate, 1)
+  })
+})
+
+test('Digest evidence keeps its original provenance through review, approval and undo', async () => {
+  await withService(async ({ service, cwdA }) => {
+    const actor = { ...agent, via: 'digest', workspace: cwdA, session: 'abc12345', turn: 5,
+      digest: { turn: 5, transcriptHash: 'a'.repeat(24), provider: 'offline', model: 'script' } }
+    const { record } = await service.perform(actor, { action: 'propose', text: 'Review this.', evidence: 'Reason.' })
+    const { id, source } = record
+    for (const action of ['remember', 'approve', 'reject', 'update', 'forget', 'undo', 'resumeRecall']) {
+      await expectCode(service.perform(actor, { action, id, text: 'No escalation', pinned: true }), 'MEMORY_USER_ONLY')
+    }
+    await expectCode(service.perform(agent, { action: 'forget', id }), 'MEMORY_USER_ONLY')
+    assert.equal((await service.perform(agent, { action: 'update', id, pinned: true })).record.pinned, false)
+    const edit = await service.perform(ui, { action: 'update', id, evidence: 'Checked.', source: { via: 'studio' } })
+    assert.deepEqual(edit.record.source, source)
+    assert.equal(edit.record.status, 'candidate')
+    assert.equal(service.recall(cwdA, 'Review').count, 0)
+    const approved = await service.perform(ui, { action: 'approve', id })
+    assert.deepEqual(approved.record.source.digest, source.digest)
+    assert.equal(approved.record.pinned, false)
+    const undone = await service.perform(ui, { action: 'undo' })
+    assert.deepEqual(undone.record.source, source)
+    assert.equal(undone.record.status, 'candidate')
+  })
+})

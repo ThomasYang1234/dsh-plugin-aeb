@@ -4,7 +4,7 @@
 
 A local-first **DeepSeek Harness Desktop** plugin for user-governed daily memory and experience binding. It brings the **Adaptive Experience Binding (AEB)** idea from [ICLR 2027](https://arxiv.org/abs/2612.33228) ([code](https://github.com/ThomasYang1234/AEB)) into a native DSH app.
 
-Current version: **0.6.0**, verified on DSH Desktop `0.4.0-rc.1`. DSH is evolving quickly, so plugin APIs may change during 0.x.
+Current version: **0.7.0**, verified on DSH Desktop `0.4.0-rc.1`. DSH is evolving quickly, so plugin APIs may change during 0.x.
 
 ## What it does
 
@@ -13,6 +13,7 @@ Current version: **0.6.0**, verified on DSH Desktop `0.4.0-rc.1`. DSH is evolvin
 - **Trusted capture**: Say “Remember: run tests with pnpm test in this repo” and the assistant can save it. Memories the assistant infers or tries to write on its own become **candidates**: they stay out of context until you approve them. Approval, rejection, undo, and recall pause are user-only actions.
 - **Review before enabling**: Fix a near-correct candidate in place before approval. Saving an edited candidate keeps it pending; it still enters context only after you explicitly approve it.
 - **Optional automatic experience digest**: Turn on auto-summary for the current bank. After an eligible completed task, the session model makes one extra tool-free call and proposes up to three reusable lessons. Every proposal is a **candidate with evidence and digest provenance**; nothing is enabled or pinned automatically. It is off by default and has a rolling 24-hour call budget. The model follows the session's current provider/model, so it may incur extra charges.
+- **Check a digest and its evidence**. See the latest outcome, reasons for skips or failures, valid and saved counts, model and rolling budget for the bank. Expand **View digest source** on a candidate to inspect its session alias, turn and transcript hash.
 - **AEB experience binding (upstream engine)**: Bundled Python Binder supports `NOOP` / `ADVISE` / `ENFORCE` / `DOWNGRADE` / `RELEASE` for foreground `bash` / `pwsh` calls that repeat the same failure. Default `retry` learning is local evidence extraction with no extra model calls.
 - **Governable learning**: Pause or resume automatic learning per experience bank. Pausing freezes future snapshot updates; existing experiences keep binding. The change takes effect on the next turn.
 - **Native app**: Open **AEB Memory** from the sidebar for Daily memory and Experience binding views, with English/Chinese UI and light/dark themes. No iframe, remote frontend assets, or second app.
@@ -21,12 +22,8 @@ Current version: **0.6.0**, verified on DSH Desktop `0.4.0-rc.1`. DSH is evolvin
 
 Requirements: **DeepSeek Harness Desktop `0.4.0-rc.1`** (verified on Windows). Full experience binding also requires Python 3.11+ and `jsonschema`; daily memory works without Python.
 
-1. Download `dsh-plugin-aeb-0.6.0.tgz` from this repository's **Releases** (or build it from source below).
-2. Add the `.tgz` as a local plugin from DSH's Plugins page, or use the CLI:
-
-   ```powershell
-   dsh plugin --profile desktop add .\dsh-plugin-aeb-0.6.0.tgz
-   ```
+1. Use the local `dsh-plugin-aeb-0.7.0.tgz` or build it below.
+2. In DSH Desktop, open **Plugins → Add plugin** and enter the absolute path to the local `.tgz` or select the extracted plugin directory. Electron manages the `desktop` profile exclusively in this build.
 
 3. Open or refresh DSH, then choose **AEB Memory** in the sidebar. If Python is not found, set an absolute interpreter path in the plugin config:
 
@@ -43,11 +40,9 @@ python -m pip install -r requirements.txt
 ## Build from source
 
 ```powershell
-git clone <your-repository-url>
+git clone https://github.com/ThomasYang1234/dsh-plugin-aeb.git
 cd dsh-plugin-aeb
-npm install --ignore-scripts
 npm pack
-dsh plugin --profile desktop add .\dsh-plugin-aeb-0.6.0.tgz
 ```
 
 To run tests without installing the plugin, use `npm test`. The real DSH integration test needs a local DSH installation; see [GUIDE.md](GUIDE.md) (Chinese) for details.
@@ -93,16 +88,18 @@ Auto-summary is **off by default**. Enable or disable it from the **Automatic ex
 - **What leaves DSH**: that bounded transcript, plus up to 30 existing active/candidate memories for duplicate avoidance (kind and clipped text), is sent to the selected model provider in one extra tool-free call with `autoSummarizeMaxTokens` (default 700) as the output cap and a 60-second timeout. The raw transcript is not copied into the memory store or digest ledger. Redaction is pattern-based, not complete DLP; tool output can still contain sensitive material.
 - **What can be saved**: the model must finish normally and return JSON (directly or in a JSON code fence). The plugin accepts at most 3 valid lessons, each at most 600 characters with up to 5 tags and 1-240 characters of evidence. Missing/empty evidence is rejected. Scope is forced to `workspace`. Normalized exact duplicates of active or candidate memories are skipped.
 - **Provenance**: each saved candidate records `source.via: "digest"`, the session hash alias and turn, plus `source.digest` with turn, transcript hash, provider, and model. Its `evidence` is model-generated, not independently verified. The Studio shows an **Auto-summary** badge, and candidates still require explicit user approval; digest code never calls approve, pin, or recall operations.
+- **Reading the card**. Each bank retains its latest check while enabled. An empty reply list, exact duplicates, invalid JSON, unsupported evidence, a timeout, truncated output and a save failure have separate outcomes. The card reports calls used in the last 24 hours, the limit and the next open slot when full. Reserved calls show provider and model, plus input/output tokens when reported. No price is estimated. Turning the feature off keeps the last result and stops recording new turns.
+- **Checking the evidence**. Expand **View digest source** before or after approval. Compare the session alias, turn, route and 24-character transcript hash with the original session. The hash identifies the redacted, bounded transcript only. Edits retain the original attribution. Pending candidates stay out of automatic recall but may be sent for duplicate avoidance when digest is enabled.
 - **Budget and failure handling**: the plugin reserves one call in `$DSH_HOME/aeb-memory/digest.json` before dispatch. A failed call consumes that reservation, each session-turn gets at most one digest attempt, and the per-bank rolling 24-hour budget defaults to 3 calls (`autoSummarizeMaxCalls`). A corrupt ledger stops digest calls until repaired and reloaded. A corrupt controls file fails closed for auto-summary as well.
 
 ## Tests and status
 
 ```powershell
 npm test             # Python AEB regression + Node tests
-npm run test:harness # needs installed DSH; uses an in-memory model stand-in
+npm run test:harness # local npm dev dependency, scripted model
 ```
 
-0.6.0 currently passes 20 Python regression tests, 30 Node tests, and 6 offline DSH `0.4.0-rc.1` AgentLoop integration tests. The suite covers the 0.4 `ctx.agents` API and `workingDirectory` service, AEB binding/learning, workspace-scoped memory recall, candidate editing, digest transcript redaction and bounds, strict output parsing, durable budgets and deduplication, and a real AgentLoop turn that enables auto-summary through its persistent control and saves only a candidate. The Desktop App has been exercised with English and Chinese UI, light and dark themes, add/pin/edit/forget/undo, automatic context recall, pause/resume recall, pause/resume automatic learning, and the persisted auto-summary on/off control. Real DeepSeek API calls (including auto-summary and `deepseek` semantic learning) and paper benchmarks are not part of this repository's CI.
+Version 0.7.0 passed **74 tests** across 20 Python tests, 46 Node tests and 8 offline tests in the real DSH 0.4.0-rc.1 AgentLoop. Coverage includes Binder behavior, scoping and approval, legacy and damaged ledgers, concurrent inserts, budgets, timeout handling, digest outcomes, bilingual rendering and provenance. The Chinese dark Desktop UI was checked with isolated fixtures, including usage and source expansion. English rendering was tested at the component level. See [GUIDE section 5](GUIDE.md#5-验证与复现) for the installed Desktop runtime commands. No paid models or paper benchmarks were run.
 
 ## Boundaries
 
